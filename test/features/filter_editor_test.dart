@@ -290,13 +290,30 @@ void main() {
     FilteredWidget preview(WidgetTester tester) =>
         tester.widget<FilteredWidget>(find.byType(FilteredWidget).first);
 
-    testWidgets('shows the selected filter alone by default', (tester) async {
-      await pumpEditor(tester);
-      key.currentState!.setFilter(PresetFilters.addictiveRed);
+    testWidgets('shows the selected filter after the applied ones by '
+        'default', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: FilterEditor.memory(
+              mockMemoryImage,
+              key: key,
+              initConfigs: FilterEditorInitConfigs(
+                theme: ThemeData(),
+                appliedFilters: PresetFilters.addictiveRed.filters,
+              ),
+            ),
+          ),
+        ),
+      );
+      key.currentState!.setFilter(PresetFilters.addictiveBlue);
       await tester.pump();
 
       expect(preview(tester).filterStates, isNull);
-      expect(preview(tester).filters, PresetFilters.addictiveRed.filters);
+      expect(preview(tester).filters, [
+        ...PresetFilters.addictiveRed.filters,
+        ...PresetFilters.addictiveBlue.filters,
+      ]);
     });
 
     testWidgets('shows the filters previewFilterStates places the selected '

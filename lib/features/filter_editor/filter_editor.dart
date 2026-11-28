@@ -420,7 +420,7 @@ class FilterEditorState extends State<FilterEditor>
               image: editorImage,
               videoPlayer: videoController?.videoPlayer,
               blankSize: initConfigs.mainImageSize,
-              filters: previewStates?.allMatrices ?? filterMatrix,
+              filters: previewStates?.allMatrices ?? _getActiveFilters(),
               // With the filters placed by the app, a video previews each at
               // the play time, as the main editor applies them.
               filterStates: previewStates,
