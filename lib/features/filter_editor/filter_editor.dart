@@ -407,6 +407,9 @@ class FilterEditorState extends State<FilterEditor>
         child: StreamBuilder(
           stream: _uiFilterStream.stream,
           builder: (context, snapshot) {
+            final previewStates = filterEditorConfigs.previewFilterStates?.call(
+              FilterState(name: selectedFilter.name, matrices: filterMatrix),
+            );
             return FilteredWidget(
               width: getValidSizeOrDefault(mainImageSize, editorBodySize).width,
               height: getValidSizeOrDefault(
@@ -417,7 +420,13 @@ class FilterEditorState extends State<FilterEditor>
               image: editorImage,
               videoPlayer: videoController?.videoPlayer,
               blankSize: initConfigs.mainImageSize,
-              filters: _getActiveFilters(),
+              filters: previewStates?.allMatrices ?? filterMatrix,
+              // With the filters placed by the app, a video previews each at
+              // the play time, as the main editor applies them.
+              filterStates: previewStates,
+              playTimeNotifier: previewStates == null
+                  ? null
+                  : videoController?.playTimeNotifier,
               tuneAdjustments: appliedTuneAdjustments,
               blurFactor: appliedBlurFactor,
             );

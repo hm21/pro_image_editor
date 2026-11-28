@@ -1,5 +1,8 @@
 # Changelog
 
+## 14.31.0
+- **FEAT**(filter-editor): Add `FilterEditorConfigs.previewFilterStates` to place the selected filter among other filters in the preview, so it shows the picture a commit in place of a reopened filter, or after the others, produces. A video preview applies each filter at the play time, like the main editor.
+
 ## 14.30.0
 - **FEAT**(filter-editor): Add `ColorFilterStep` and `FilterModel.fromSteps`, so a filter keeps the addon calls it is built from; `FilterModel.copyWith(steps: ...)` rebuilds it from changed values.
 - **FEAT**(filter-editor): Every `PresetFilters` preset is built from steps; its matrices are unchanged.

@@ -286,6 +286,69 @@ void main() {
     });
   });
 
+  group('FilterEditor preview', () {
+    FilteredWidget preview(WidgetTester tester) =>
+        tester.widget<FilteredWidget>(find.byType(FilteredWidget).first);
+
+    testWidgets('shows the selected filter alone by default', (tester) async {
+      await pumpEditor(tester);
+      key.currentState!.setFilter(PresetFilters.addictiveRed);
+      await tester.pump();
+
+      expect(preview(tester).filterStates, isNull);
+      expect(preview(tester).filters, PresetFilters.addictiveRed.filters);
+    });
+
+    testWidgets('shows the filters previewFilterStates places the selected '
+        'one among', (tester) async {
+      final before = FilterState(id: 'before', name: 'Before');
+      final after = FilterState(id: 'after', name: 'After');
+      final placed = <FilterState>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: FilterEditor.memory(
+              mockMemoryImage,
+              key: key,
+              initConfigs: FilterEditorInitConfigs(
+                theme: ThemeData(),
+                configs: ProImageEditorConfigs(
+                  filterEditor: FilterEditorConfigs(
+                    enableMultiSelection: false,
+                    previewFilterStates: (selected) {
+                      placed.add(selected);
+                      return [before, selected, after];
+                    },
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      key.currentState!
+        ..setFilter(PresetFilters.addictiveRed)
+        ..setFilterOpacity(0.5);
+      await tester.pump();
+
+      final selected = placed.last;
+      expect(selected.name, PresetFilters.addictiveRed.name);
+      expect(selected.matrices, key.currentState!.filterMatrix);
+      expect(preview(tester).filterStates?.map((state) => state.id), [
+        'before',
+        selected.id,
+        'after',
+      ]);
+      // An image has no play time, so it applies every placed filter.
+      expect(preview(tester).filters, [
+        ...before.matrices,
+        ...key.currentState!.filterMatrix,
+        ...after.matrices,
+      ]);
+    });
+  });
+
   group('FilterEditor dispose', () {
     testWidgets('setState after dispose is a no-op', (tester) async {
       await pumpEditor(tester);

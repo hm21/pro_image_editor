@@ -1,3 +1,4 @@
+import '/features/filter_editor/types/filter_state.dart';
 import '/features/filter_editor/utils/filter_generator/filter_model.dart';
 import '../custom_widgets/filter_editor_widgets.dart';
 import '../icons/filter_editor_icons.dart';
@@ -40,6 +41,7 @@ class FilterEditorConfigs implements BaseSubEditorConfigs {
     this.style = const FilterEditorStyle(),
     this.icons = const FilterEditorIcons(),
     this.widgets = const FilterEditorWidgets(),
+    this.previewFilterStates,
   });
 
   /// {@macro enableGesturePop}
@@ -83,6 +85,21 @@ class FilterEditorConfigs implements BaseSubEditorConfigs {
   /// Widgets associated with the filter editor.
   final FilterEditorWidgets widgets;
 
+  /// Places the filter the editor would commit among the filters the preview
+  /// shows.
+  ///
+  /// Called with the selected filter at its opacity, as `done()` returns it,
+  /// whenever the selection or the opacity changes. Return every filter the
+  /// preview should apply, in order and with their timeline windows: a video
+  /// preview applies each one at the play time, as the main editor does, and
+  /// an image preview applies them all.
+  ///
+  /// Use it when the filter is committed among other filters, for example in
+  /// place of a filter that was reopened, so the preview shows the picture
+  /// the commit produces. When `null`, the preview applies the selected filter
+  /// alone, after the applied filters when [enableMultiSelection] is on.
+  final List<FilterState> Function(FilterState selected)? previewFilterStates;
+
   /// Creates a copy of this `FilterEditorConfigs` object with the given fields
   /// replaced with new values.
   ///
@@ -100,6 +117,7 @@ class FilterEditorConfigs implements BaseSubEditorConfigs {
     FilterEditorStyle? style,
     FilterEditorIcons? icons,
     FilterEditorWidgets? widgets,
+    List<FilterState> Function(FilterState selected)? previewFilterStates,
   }) {
     return FilterEditorConfigs(
       enableGesturePop: enableGesturePop ?? this.enableGesturePop,
@@ -113,6 +131,7 @@ class FilterEditorConfigs implements BaseSubEditorConfigs {
       style: style ?? this.style,
       icons: icons ?? this.icons,
       widgets: widgets ?? this.widgets,
+      previewFilterStates: previewFilterStates ?? this.previewFilterStates,
     );
   }
 }
