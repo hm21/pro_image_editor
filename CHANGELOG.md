@@ -1,5 +1,8 @@
 # Changelog
 
+## 14.30.1
+- **FIX**(crop-rotate-editor): The crop keeps its image region when the editor is resized.
+
 ## 14.30.0
 - **FEAT**(filter-editor): Add `ColorFilterStep` and `FilterModel.fromSteps`, so a filter keeps the addon calls it is built from; `FilterModel.copyWith(steps: ...)` rebuilds it from changed values.
 - **FEAT**(filter-editor): Every `PresetFilters` preset is built from steps; its matrices are unchanged.

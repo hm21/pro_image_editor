@@ -2742,6 +2742,10 @@ class CropRotateEditorState extends State<CropRotateEditor>
           },
           onResizeEnd: (event) {
             if (_imageNeedDecode) _decodeImage();
+            // The image box was built with the body size from before the
+            // resize. Lay it out at the new size before the crop is fitted to
+            // it, or the crop is measured against a stale image size.
+            setState(() {});
             WidgetsBinding.instance.addPostFrameCallback((_) async {
               if (!mounted) return;
               _setCropRectBounding();
