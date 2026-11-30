@@ -235,9 +235,25 @@ class CropRotateEditorState extends State<CropRotateEditor>
   /// Indicates whether interaction is currently active.
   bool _interactionActive = false;
 
-  /// Determines if the image sticks to the screen width based on the image
-  /// width and content constraints.
-  bool get imageSticksToScreenWidth => _imgWidth >= editorBodySize.width;
+  /// Determines if the image sticks to the screen width, which is the case
+  /// when the image is wider than the content area in proportion.
+  ///
+  /// The image size is in image pixels and the body size in logical pixels,
+  /// so their widths are not compared directly. Otherwise a square image of
+  /// 1024 pixels in a body narrower than 1024 logical pixels would be fitted
+  /// to the width while it is laid out by its height.
+  bool get imageSticksToScreenWidth {
+    final contentWidth = editorBodySize.width - _screenPadding * 2;
+    final contentHeight = editorBodySize.height - _screenPadding * 2;
+    if (!contentWidth.isFinite ||
+        !contentHeight.isFinite ||
+        contentWidth <= 0 ||
+        contentHeight <= 0 ||
+        _imgHeight <= 0) {
+      return _imgWidth >= editorBodySize.width;
+    }
+    return _imgWidth / _imgHeight >= contentWidth / contentHeight;
+  }
 
   /// Determines if the image is rotated 90 degrees based on the rotation count.
   bool get _rotated90deg => rotationCount % 2 != 0;

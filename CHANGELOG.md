@@ -1,5 +1,8 @@
 # Changelog
 
+## 14.30.2
+- **FIX**(crop-rotate-editor): The crop frame stays inside the editor when the image is wider in pixels than the editor.
+
 ## 14.30.1
 - **FIX**(crop-rotate-editor): The crop keeps its image region when the editor is resized.
 
