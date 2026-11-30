@@ -93,9 +93,7 @@ void main() {
       find
           .descendant(
             of: find.byType(CropRotateEditor),
-            matching: find.byWidgetPredicate(
-              (w) => w.runtimeType.toString() == 'FilteredWidget',
-            ),
+            matching: find.byType(FilteredWidget),
           )
           .first,
     );
