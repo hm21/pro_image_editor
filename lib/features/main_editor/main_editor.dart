@@ -3214,7 +3214,10 @@ class ProImageEditorState extends State<ProImageEditor>
     });
 
     /// Ensure hero animations finished
-    if (isSubEditorOpen) await _pageOpenCompleter.future;
+    if (isSubEditorOpen) {
+      await _pageOpenCompleter.future;
+      if (!mounted) return;
+    }
 
     /// For the case the user add initial transformConfigs but there are no
     /// changes we need to ensure the editor will generate the image.
@@ -3223,6 +3226,9 @@ class ProImageEditorState extends State<ProImageEditor>
     }
 
     WidgetsBinding.instance.addPostFrameCallback((_) async {
+      // The editor can leave the tree before this frame.
+      if (!mounted) return;
+
       LoadingDialog.instance.show(
         context,
         theme: _theme,
