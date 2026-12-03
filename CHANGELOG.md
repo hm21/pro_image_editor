@@ -1,5 +1,8 @@
 # Changelog
 
+## 14.30.3
+- **FIX**(main-editor): `doneEditing` no longer reads a disposed context when the editor leaves the tree before its queued completion frame.
+
 ## 14.30.2
 - **FIX**(crop-rotate-editor): The crop frame stays inside the editor when the image is wider in pixels than the editor.
 

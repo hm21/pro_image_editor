@@ -3223,6 +3223,9 @@ class ProImageEditorState extends State<ProImageEditor>
     }
 
     WidgetsBinding.instance.addPostFrameCallback((_) async {
+      // The editor can leave the tree before this frame.
+      if (!mounted) return;
+
       LoadingDialog.instance.show(
         context,
         theme: _theme,
