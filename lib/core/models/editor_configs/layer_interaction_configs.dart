@@ -23,6 +23,7 @@ class LayerInteractionConfigs {
     this.enableKeyboardMultiSelection = true,
     this.enableLongPressMultiSelection = true,
     this.enableLayerDragSelection = true,
+    this.interceptorsClaimPress = false,
     this.enableMobilePinchScale = true,
     this.enableMobilePinchRotate = true,
     this.enableTextBoxResize = false,
@@ -104,6 +105,18 @@ class LayerInteractionConfigs {
   /// platform (Windows, macOS, or Linux).
   final bool enableLayerDragSelection;
 
+  /// Whether a press on a `GestureInterceptor` is kept from every layer under
+  /// the pointer.
+  ///
+  /// A `GestureInterceptor` inside a layer always keeps a press from that
+  /// layer. When another layer overlaps it and lets the press through, for
+  /// example with a transparent area that is not hit, that layer still
+  /// receives the press first and gets selected. When `true`, no layer reacts
+  /// to a press that lands on an interceptor.
+  ///
+  /// Defaults to `false`.
+  final bool interceptorsClaimPress;
+
   /// The duration of the switch animation when the video controls show/hide.
   final Duration videoControlsSwitchDuration;
 
@@ -145,6 +158,7 @@ class LayerInteractionConfigs {
     bool? enableKeyboardMultiSelection,
     bool? enableLongPressMultiSelection,
     bool? enableLayerDragSelection,
+    bool? interceptorsClaimPress,
     Duration? videoControlsSwitchDuration,
     LayerInteractionIcons? icons,
     LayerInteractionWidgets? widgets,
@@ -173,6 +187,8 @@ class LayerInteractionConfigs {
           enableLongPressMultiSelection ?? this.enableLongPressMultiSelection,
       enableLayerDragSelection:
           enableLayerDragSelection ?? this.enableLayerDragSelection,
+      interceptorsClaimPress:
+          interceptorsClaimPress ?? this.interceptorsClaimPress,
       videoControlsSwitchDuration:
           videoControlsSwitchDuration ?? this.videoControlsSwitchDuration,
       icons: icons ?? this.icons,
