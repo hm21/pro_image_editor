@@ -1,5 +1,8 @@
 # Changelog
 
+## 14.31.0
+- **FEAT**(main-editor): Add `LayerInteractionConfigs.interceptorsClaimPress`, so a press on a `GestureInterceptor` no longer selects a layer that overlaps it.
+
 ## 14.30.3
 - **FIX**(main-editor): `doneEditing` no longer reads a disposed context when the editor leaves the tree before its queued completion frame.
 

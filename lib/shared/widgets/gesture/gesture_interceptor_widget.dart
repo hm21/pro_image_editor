@@ -48,20 +48,26 @@ class GestureInterceptor extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Listener(
+    return MetaData(
+      metaData: GestureInterceptorMark(
+        interceptPointerDown: interceptPointerDown,
+      ),
       behavior: behavior,
-      onPointerDown: interceptPointerDown ? (_) => _intercept() : null,
-      onPointerUp: interceptPointerUp ? (_) => _intercept() : null,
-      onPointerPanZoomStart: interceptPointerPanZoomStart
-          ? (_) => _intercept()
-          : null,
-      onPointerPanZoomUpdate: interceptPointerPanZoomUpdate
-          ? (_) => _intercept()
-          : null,
-      onPointerPanZoomEnd: interceptPointerPanZoomEnd
-          ? (_) => _intercept()
-          : null,
-      child: child,
+      child: Listener(
+        behavior: behavior,
+        onPointerDown: interceptPointerDown ? (_) => _intercept() : null,
+        onPointerUp: interceptPointerUp ? (_) => _intercept() : null,
+        onPointerPanZoomStart: interceptPointerPanZoomStart
+            ? (_) => _intercept()
+            : null,
+        onPointerPanZoomUpdate: interceptPointerPanZoomUpdate
+            ? (_) => _intercept()
+            : null,
+        onPointerPanZoomEnd: interceptPointerPanZoomEnd
+            ? (_) => _intercept()
+            : null,
+        child: child,
+      ),
     );
   }
 }

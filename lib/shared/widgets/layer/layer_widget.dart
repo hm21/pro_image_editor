@@ -224,6 +224,7 @@ class _LayerWidgetState extends State<LayerWidget>
       return;
     }
     if (GestureManager.instance.isBlocked) return;
+    if (_isPressClaimed(event)) return;
     bool isLayerSelected = _isSelected;
 
     _lastDownEvent = event;
@@ -264,6 +265,7 @@ class _LayerWidgetState extends State<LayerWidget>
     final session = _layersService?.state.inlineTextEdit;
     if (session != null && session.layerId == _layer.id) return;
     if (GestureManager.instance.isBlocked) return;
+    if (_isPressClaimed(event)) return;
     // Notify optional onTapUp callback
     _layersService?.handleTapUp(_layer);
 
@@ -311,6 +313,12 @@ class _LayerWidgetState extends State<LayerWidget>
       }
     });
   }
+
+  /// Whether the press of [event] landed on a `GestureInterceptor`, which then
+  /// keeps it from this layer wherever the two are in the paint order.
+  bool _isPressClaimed(PointerEvent event) =>
+      layerInteraction.interceptorsClaimPress &&
+      GestureManager.instance.isPressClaimed(event);
 
   bool _isOutsideHitBox() {
     final bool hitOutsideCanvas = _isHitOutsideInCanvas();
