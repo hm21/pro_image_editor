@@ -150,6 +150,24 @@ void main() {
     expect(state.layerInteractionManager.selectedLayerIds, {'cover'});
   });
 
+  testWidgets('a layer can be pressed right after a tap on the control', (
+    tester,
+  ) async {
+    final (state, pressed, _, taps) = await pumpEditor(
+      tester,
+      interceptorsClaimPress: true,
+    );
+
+    // The control changes nothing on screen, so no frame would end the block
+    // its interceptor set unless the interceptor asks for one.
+    await tap(tester, 'control');
+    await tap(tester, 'cover');
+
+    expect(taps.value, 1);
+    expect(pressed, ['cover']);
+    expect(state.layerInteractionManager.selectedLayerIds, {'cover'});
+  });
+
   testWidgets(
     'interceptorsClaimPress keeps a claimed press while another is down',
     (tester) async {
@@ -158,21 +176,16 @@ void main() {
         interceptorsClaimPress: true,
       );
 
-      // The interceptor blocks every pointer event until the next frame.
-      Future<void> nextFrame() {
-        tester.binding.scheduleFrame();
-        return tester.pump();
-      }
-
       final onControl = await tester.startGesture(
         tester.getCenter(find.byKey(const ValueKey('control')).first),
       );
-      await nextFrame();
+      // The interceptor blocks every pointer event until the next frame.
+      await tester.pump();
       final onCover = await tester.startGesture(
         tester.getCenter(find.byKey(const ValueKey('cover')).first),
       );
       await onControl.up();
-      await nextFrame();
+      await tester.pump();
 
       expect(pressed, ['cover']);
       expect(released, isEmpty);

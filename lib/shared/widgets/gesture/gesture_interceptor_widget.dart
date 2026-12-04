@@ -7,6 +7,10 @@ import '/core/services/gesture_manager.dart';
 ///
 /// This is useful for preventing events from reaching widgets underneath,
 /// such as when using floating toolbars or overlays.
+///
+/// A layer painted above the interceptor still receives the press first. Set
+/// `LayerInteractionConfigs.interceptorsClaimPress` to keep it from that layer
+/// too.
 class GestureInterceptor extends StatelessWidget {
   /// Creates a [GestureInterceptor].
   const GestureInterceptor({
