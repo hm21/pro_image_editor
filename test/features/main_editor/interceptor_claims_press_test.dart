@@ -30,14 +30,16 @@ void main() {
 
   /// Pumps an editor with a control and, above it, a cover whose left part
   /// is empty and lies over the control. Returns the editor, the ids of the
-  /// layers that received a pointer down, and how often the control was
-  /// tapped.
-  Future<(ProImageEditorState, List<String>, ValueNotifier<int>)> pumpEditor(
+  /// layers that received a pointer down and a pointer up, and how often the
+  /// control was tapped.
+  Future<(ProImageEditorState, List<String>, List<String>, ValueNotifier<int>)>
+  pumpEditor(
     WidgetTester tester, {
     required bool interceptorsClaimPress,
   }) async {
     final key = GlobalKey<ProImageEditorState>();
     final pressed = <String>[];
+    final released = <String>[];
     final taps = ValueNotifier<int>(0);
     await tester.pumpWidget(
       MaterialApp(
@@ -49,6 +51,7 @@ void main() {
             onImageEditingComplete: (bytes) async {},
             mainEditorCallbacks: MainEditorCallbacks(
               onLayerTapDown: (layer) => pressed.add(layer.id),
+              onLayerTapUp: (layer) => released.add(layer.id),
             ),
           ),
         ),
@@ -93,7 +96,8 @@ void main() {
     state.layerInteractionManager.clearSelectedLayers();
     await tester.pumpAndSettle();
     pressed.clear();
-    return (state, pressed, taps);
+    released.clear();
+    return (state, pressed, released, taps);
   }
 
   Future<void> tap(WidgetTester tester, String key) async {
@@ -104,7 +108,7 @@ void main() {
   testWidgets('by default the layer over an interceptor is still pressed', (
     tester,
   ) async {
-    final (state, pressed, taps) = await pumpEditor(
+    final (state, pressed, _, taps) = await pumpEditor(
       tester,
       interceptorsClaimPress: false,
     );
@@ -119,7 +123,7 @@ void main() {
   testWidgets('interceptorsClaimPress keeps the press from every layer', (
     tester,
   ) async {
-    final (state, pressed, taps) = await pumpEditor(
+    final (state, pressed, _, taps) = await pumpEditor(
       tester,
       interceptorsClaimPress: true,
     );
@@ -134,7 +138,7 @@ void main() {
   testWidgets('interceptorsClaimPress leaves a press beside it alone', (
     tester,
   ) async {
-    final (state, pressed, taps) = await pumpEditor(
+    final (state, pressed, _, taps) = await pumpEditor(
       tester,
       interceptorsClaimPress: true,
     );
@@ -145,4 +149,38 @@ void main() {
     expect(pressed, ['cover']);
     expect(state.layerInteractionManager.selectedLayerIds, {'cover'});
   });
+
+  testWidgets(
+    'interceptorsClaimPress keeps a claimed press while another is down',
+    (tester) async {
+      final (_, pressed, released, _) = await pumpEditor(
+        tester,
+        interceptorsClaimPress: true,
+      );
+
+      // The interceptor blocks every pointer event until the next frame.
+      Future<void> nextFrame() {
+        tester.binding.scheduleFrame();
+        return tester.pump();
+      }
+
+      final onControl = await tester.startGesture(
+        tester.getCenter(find.byKey(const ValueKey('control')).first),
+      );
+      await nextFrame();
+      final onCover = await tester.startGesture(
+        tester.getCenter(find.byKey(const ValueKey('cover')).first),
+      );
+      await onControl.up();
+      await nextFrame();
+
+      expect(pressed, ['cover']);
+      expect(released, isEmpty);
+
+      await onCover.up();
+      await tester.pumpAndSettle();
+
+      expect(released, ['cover']);
+    },
+  );
 }

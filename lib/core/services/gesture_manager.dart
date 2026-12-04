@@ -26,8 +26,12 @@ class GestureManager {
     });
   }
 
-  int? _claimPointer;
-  bool _claimed = false;
+  /// The pointer-down event [isPressClaimed] last hit tested, before any
+  /// transform, so the widgets it reaches share one hit test.
+  PointerEvent? _lastPress;
+
+  /// The pointers whose press is claimed and not yet released.
+  final Set<int> _claimedPointers = {};
 
   /// Whether the press [event] belongs to lands on a `GestureInterceptor`
   /// that intercepts pointer-down events.
@@ -38,23 +42,45 @@ class GestureManager {
   /// of them, in whatever order the event reaches them.
   ///
   /// A pointer-down event is hit tested once and the answer is kept for the
-  /// events of that pointer that follow.
+  /// events of that pointer until it is released, also while other pointers
+  /// are pressed.
   bool isPressClaimed(PointerEvent event) {
-    if (event is! PointerDownEvent) {
-      return event.pointer == _claimPointer && _claimed;
-    }
-    if (event.pointer == _claimPointer) return _claimed;
+    final pointer = event.pointer;
+    if (event is! PointerDownEvent) return _claimedPointers.contains(pointer);
+
+    final press = event.original ?? event;
+    if (identical(press, _lastPress)) return _claimedPointers.contains(pointer);
+    _lastPress = press;
 
     final result = HitTestResult();
     WidgetsBinding.instance.hitTestInView(result, event.position, event.viewId);
-    _claimPointer = event.pointer;
-    _claimed = result.path.any((entry) {
+    final claimed = result.path.any((entry) {
       final target = entry.target;
       return target is RenderMetaData &&
           target.metaData is GestureInterceptorMark &&
           (target.metaData as GestureInterceptorMark).interceptPointerDown;
     });
-    return _claimed;
+
+    final router = WidgetsBinding.instance.pointerRouter;
+    if (claimed) {
+      // The route gets the events of the pointer after every widget it was
+      // hit on, so the claim holds until all of them have seen the release.
+      if (_claimedPointers.add(pointer)) {
+        router.addRoute(pointer, _releaseClaim);
+      }
+    } else if (_claimedPointers.remove(pointer)) {
+      router.removeRoute(pointer, _releaseClaim);
+    }
+    return claimed;
+  }
+
+  void _releaseClaim(PointerEvent event) {
+    if (event is! PointerUpEvent && event is! PointerCancelEvent) return;
+    _claimedPointers.remove(event.pointer);
+    WidgetsBinding.instance.pointerRouter.removeRoute(
+      event.pointer,
+      _releaseClaim,
+    );
   }
 }
 
