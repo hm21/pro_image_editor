@@ -162,8 +162,8 @@ class PaintEditorConfigs extends ZoomConfigs
   /// Shows the drawings next to the video position faintly beneath the
   /// canvas while a hand-drawn animation is drawn frame by frame.
   ///
-  /// Off by default. See [OnionSkinConfigs] and
-  /// [PaintEditorState.commitDrawing].
+  /// Off by default. See [OnionSkinConfigs], `PaintEditorState.setOnionSkin`
+  /// and `PaintEditorState.setDrawingTimeRange`.
   final OnionSkinConfigs onionSkin;
 
   /// Defines which paint tools are available in the editor.

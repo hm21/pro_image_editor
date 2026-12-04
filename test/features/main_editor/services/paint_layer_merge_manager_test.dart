@@ -436,6 +436,16 @@ void main() {
       expect(PaintLayerMergeManager.mergeTimeRanges(layers), layers);
     });
 
+    test('keeps a drawing that fades in or out in its place', () {
+      final layers = [
+        drawing('a1', frameIndex: 0)..enterDuration = frame ~/ 2,
+        drawing('a2', frameIndex: 0),
+        drawing('a3', frameIndex: 0)..exitDuration = frame ~/ 2,
+      ];
+
+      expect(PaintLayerMergeManager.mergeTimeRanges(layers), layers);
+    });
+
     test('never merges a censor area or a drawing that fails test', () {
       final layers = [
         drawing('blur1', frameIndex: 0, mode: PaintMode.blur),

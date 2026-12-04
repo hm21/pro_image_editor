@@ -101,14 +101,22 @@ class PaintLayerMergeManager {
   /// other, so their order among each other does not matter. A layer that
   /// shows at some of the same time, such as one without a time range, ends
   /// the group below it, so the result looks exactly as [layers] did.
-  /// Layers without a time range, and layers that cannot be merged for any
-  /// other reason [isMergeable] gives, keep their place.
+  /// Layers without a time range, layers that fade in or out over it, and
+  /// layers that cannot be merged for any other reason [isMergeable] gives,
+  /// keep their place.
   static List<PaintLayer> mergeTimeRanges(
     List<PaintLayer> layers, {
     bool Function(PaintLayer layer)? test,
   }) {
+    // The merged layer would not keep the fade.
+    bool fades(PaintLayer layer) =>
+        (layer.enterDuration ?? Duration.zero) > Duration.zero ||
+        (layer.exitDuration ?? Duration.zero) > Duration.zero ||
+        layer.transitionBuilder != null;
+
     bool isTimedMergeable(PaintLayer layer) =>
         (layer.startTime != null || layer.endTime != null) &&
+        !fades(layer) &&
         _isMergeableApartFromTime(layer) &&
         (test?.call(layer) ?? true);
 

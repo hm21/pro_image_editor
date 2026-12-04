@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import '/core/models/editor_configs/pro_image_editor_configs.dart';
@@ -87,8 +86,12 @@ class _PaintEditorOnionSkinState extends State<PaintEditorOnionSkin> {
   );
 
   /// Shows [sources]; returns whether they differ from the shown ones.
+  ///
+  /// Compared by identity: a layer keeps its id and equals its earlier state
+  /// in the history, an erase that is undone for one, while its strokes
+  /// differ.
   bool _update(List<PaintLayer> sources) {
-    if (listEquals(sources, _sources)) return false;
+    if (_isShown(sources)) return false;
     final copyManager = LayerCopyManager();
     _sources = sources;
     _frames = [
@@ -102,6 +105,14 @@ class _PaintEditorOnionSkinState extends State<PaintEditorOnionSkin> {
     return true;
   }
 
+  bool _isShown(List<PaintLayer> sources) {
+    if (sources.length != _sources.length) return false;
+    for (var i = 0; i < sources.length; i++) {
+      if (!identical(sources[i], _sources[i])) return false;
+    }
+    return true;
+  }
+
   void _onPlayTimeChanged() {
     if (_update(_pick())) setState(() {});
   }
@@ -109,17 +120,27 @@ class _PaintEditorOnionSkinState extends State<PaintEditorOnionSkin> {
   @override
   Widget build(BuildContext context) {
     if (_frames.isEmpty) return const SizedBox.shrink();
-    return ExcludeSemantics(
-      child: Opacity(
-        opacity: widget.onionSkin.opacity,
-        // Without a play time the stack shows the drawings although the
-        // position lies outside their time range, at their rest placement.
-        child: LayerStack(
-          configs: widget.configs,
-          layers: _frames,
-          transformHelper: widget.transformHelper,
-          overlayColor: widget.overlayColor,
-          clipBehavior: Clip.none,
+    // The copies keep the ids, which tag the heroes of their layer widgets,
+    // and the stack brings its own crop hero: two heroes of the same tag in
+    // one route fail the transition when the editor opens or closes.
+    return HeroMode(
+      enabled: false,
+      child: ExcludeSemantics(
+        child: Opacity(
+          opacity: widget.onionSkin.opacity,
+          // Without a play time the stack shows the drawings although the
+          // position lies outside their time range, at their rest placement.
+          child: LayerStack(
+            configs: widget.configs,
+            layers: _frames,
+            transformHelper: widget.transformHelper,
+            overlayColor: widget.overlayColor,
+            clipBehavior: Clip.none,
+            // The layer stack above covers the area outside the image for
+            // both; a second cover beneath it would darken that area while
+            // frames show.
+            cutOutsideImageArea: false,
+          ),
         ),
       ),
     );

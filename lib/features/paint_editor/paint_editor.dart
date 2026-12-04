@@ -861,6 +861,10 @@ class PaintEditorState extends State<PaintEditor>
   /// [PaintEditorConfigs.mergeNewLayersOnDone], the strokes of each frame
   /// come back as one layer.
   void setDrawingTimeRange({Duration? startTime, Duration? endTime}) {
+    assert(
+      startTime == null || endTime == null || startTime < endTime,
+      'startTime must be before endTime',
+    );
     _drawingStartTime = startTime;
     _drawingEndTime = endTime;
   }

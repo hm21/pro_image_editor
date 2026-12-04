@@ -227,6 +227,32 @@ void main() {
       );
     });
 
+    testWidgets('opens and closes the editor while the onion skin shows', (
+      tester,
+    ) async {
+      final (state, controller) = await pumpVideoEditor(tester);
+      await drawFrames(tester, state, controller, [
+        [const Offset(10, 10)],
+      ]);
+      controller.setPlayTime(frameLength);
+      await tester.pump();
+
+      Future<void> settleRoute() async {
+        for (var i = 0; i < 20; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+      }
+
+      // The copies keep the ids that tag the heroes of the drawings.
+      state.openPaintEditor();
+      await settleRoute();
+      expect(onionSkinIds(tester), hasLength(1));
+      state.paintEditor.currentState!.close();
+      await settleRoute();
+
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('shows nothing while disabled', (tester) async {
       final (state, controller) = await pumpVideoEditor(
         tester,
