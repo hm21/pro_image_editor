@@ -10,6 +10,7 @@ import '../utils/base_sub_editor_configs.dart';
 import '../utils/editor_safe_area.dart';
 import '../utils/zoom_configs.dart';
 import 'censor_configs.dart';
+import 'onion_skin_configs.dart';
 
 export '/features/paint_editor/models/path_builder/custom_path_builder.dart';
 export '/features/paint_editor/models/path_builder/path_builder_base.dart';
@@ -18,6 +19,7 @@ export '../../custom_widgets/paint_editor_widgets.dart';
 export '../../icons/paint_editor_icons.dart';
 export '../../styles/paint_editor_style.dart';
 export 'censor_configs.dart';
+export 'onion_skin_configs.dart';
 
 /// Configuration options for a paint editor.
 ///
@@ -45,6 +47,7 @@ class PaintEditorConfigs extends ZoomConfigs
     this.enableEdit = true,
     this.enableKeyboardShortcuts = true,
     this.mergeNewLayersOnDone = false,
+    this.onionSkin = const OnionSkinConfigs(),
     this.tools = const [
       PaintMode.moveAndZoom,
       PaintMode.freeStyle,
@@ -155,6 +158,13 @@ class PaintEditorConfigs extends ZoomConfigs
   /// [ProImageEditorState.splitSelectedLayers] to break a drawing back into
   /// its strokes. Defaults to `false`.
   final bool mergeNewLayersOnDone;
+
+  /// Shows the drawings next to the video position faintly beneath the
+  /// canvas while a hand-drawn animation is drawn frame by frame.
+  ///
+  /// Off by default. See [OnionSkinConfigs] and
+  /// [PaintEditorState.commitDrawing].
+  final OnionSkinConfigs onionSkin;
 
   /// Defines which paint tools are available in the editor.
   ///
@@ -368,6 +378,7 @@ class PaintEditorConfigs extends ZoomConfigs
     bool? enableEdit,
     bool? enableKeyboardShortcuts,
     bool? mergeNewLayersOnDone,
+    OnionSkinConfigs? onionSkin,
     bool? showToggleFillButton,
     bool? showLineWidthAdjustmentButton,
     bool? showOpacityAdjustmentButton,
@@ -417,6 +428,7 @@ class PaintEditorConfigs extends ZoomConfigs
       enableKeyboardShortcuts:
           enableKeyboardShortcuts ?? this.enableKeyboardShortcuts,
       mergeNewLayersOnDone: mergeNewLayersOnDone ?? this.mergeNewLayersOnDone,
+      onionSkin: onionSkin ?? this.onionSkin,
       tools: tools ?? this.tools,
       showToggleFillButton: showToggleFillButton ?? this.showToggleFillButton,
       showLineWidthAdjustmentButton:

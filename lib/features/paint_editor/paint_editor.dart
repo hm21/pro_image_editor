@@ -33,6 +33,7 @@ import 'models/paint_editor_response_model.dart';
 import 'models/paint_mode_helper_model.dart';
 import 'services/paint_desktop_interaction_manager.dart';
 import 'widgets/paint_canvas.dart';
+import 'widgets/paint_editor_onion_skin.dart';
 
 export 'enums/paint_editor_enum.dart';
 export 'models/paint_bottom_bar_item.dart';
@@ -778,6 +779,9 @@ class PaintEditorState extends State<PaintEditor>
           return !listEquals(originalErased, allErased(layer));
         });
 
+        bool isNew(PaintLayer layer) =>
+            !originalErasedMap.containsKey(layer.id);
+
         void rescale(Layer placement) => placement
           ..offset *= scale
           ..scale *= scale;
@@ -788,9 +792,12 @@ class PaintEditorState extends State<PaintEditor>
         Navigator.of(context).pop(
           PaintEditorResponse(
             layers: paintEditorConfigs.mergeNewLayersOnDone
-                ? PaintLayerMergeManager.mergeRuns(
-                    transformedLayers,
-                    test: (layer) => !originalErasedMap.containsKey(layer.id),
+                ? PaintLayerMergeManager.mergeTimeRanges(
+                    PaintLayerMergeManager.mergeRuns(
+                      transformedLayers,
+                      test: isNew,
+                    ),
+                    test: isNew,
                   )
                 : transformedLayers,
             removedLayers: activeHistory.removedLayers,
@@ -811,7 +818,7 @@ class PaintEditorState extends State<PaintEditor>
   ///
   /// Transforms the given [item] into a layer and adds it to the editor.
   void addPainting(PaintedModel item) {
-    addLayer(_transformPaintedModelToLayer(item));
+    addLayer(_strokeLayer(item));
   }
 
   /// Adds a new layer to the active layers and updates the state history.
@@ -831,6 +838,49 @@ class PaintEditorState extends State<PaintEditor>
     );
     historyPointer++;
     _layerStackStream.add(null);
+  }
+
+  /// Where the strokes drawn next start to show; see [setDrawingTimeRange].
+  Duration? get drawingStartTime => _drawingStartTime;
+  Duration? _drawingStartTime;
+
+  /// Where the strokes drawn next stop showing; see [setDrawingTimeRange].
+  Duration? get drawingEndTime => _drawingEndTime;
+  Duration? _drawingEndTime;
+
+  /// Makes the strokes drawn next show only from [startTime] up to, but not
+  /// at, [endTime] of the video. `null` for both, as when the editor opens,
+  /// shows them all the time.
+  ///
+  /// This is how a hand-drawn animation is drawn frame by frame: set the
+  /// time range of a frame, draw it, set the range of the next frame, move
+  /// the video there and draw that one, with [setOnionSkin] showing the
+  /// frames before faintly. A stroke keeps the range it was drawn with, so
+  /// undo and redo need nothing else, and going back to a frame's range
+  /// draws on that frame again. With
+  /// [PaintEditorConfigs.mergeNewLayersOnDone], the strokes of each frame
+  /// come back as one layer.
+  void setDrawingTimeRange({Duration? startTime, Duration? endTime}) {
+    _drawingStartTime = startTime;
+    _drawingEndTime = endTime;
+  }
+
+  /// [item] as a layer that shows over the range [setDrawingTimeRange] set.
+  PaintLayer _strokeLayer(PaintedModel item) =>
+      _transformPaintedModelToLayer(item)
+        ..startTime = _drawingStartTime
+        ..endTime = _drawingEndTime;
+
+  /// Which drawings show faintly next to the video position; see
+  /// [setOnionSkin].
+  OnionSkinConfigs get onionSkin => _onionSkin;
+  late OnionSkinConfigs _onionSkin = paintEditorConfigs.onionSkin;
+
+  /// Changes which drawings show faintly next to the video position, as
+  /// [PaintEditorConfigs.onionSkin] sets them when the editor opens.
+  void setOnionSkin(OnionSkinConfigs value) {
+    if (value == _onionSkin) return;
+    setState(() => _onionSkin = value);
   }
 
   TransformHelper get _layerStackTransformHelper {
@@ -1153,6 +1203,20 @@ class PaintEditorState extends State<PaintEditor>
                           height: configs.imageGeneration.maxOutputSize.height,
                         ),
 
+                    if (videoController case final video?
+                        when _onionSkin.enabled)
+                      StreamBuilder(
+                        stream: _layerStackStream.stream,
+                        builder: (context, _) => PaintEditorOnionSkin(
+                          configs: configs,
+                          onionSkin: _onionSkin,
+                          layers: activeHistory.layers,
+                          playTimeNotifier: video.playTimeNotifier,
+                          transformHelper: _layerStackTransformHelper,
+                          overlayColor: paintEditorConfigs.style.background,
+                        ),
+                      ),
+
                     /// Build layers
                     StreamBuilder(
                       stream: _layerStackStream.stream,
@@ -1336,8 +1400,7 @@ class PaintEditorState extends State<PaintEditor>
         uiPickerStream.add(null);
         paintEditorCallbacks?.handleDrawingDone();
 
-        final layer = _transformPaintedModelToLayer(rawLayer);
-        addLayer(layer);
+        addLayer(_strokeLayer(rawLayer));
 
         WidgetsBinding.instance.addPostFrameCallback((_) async {
           takeScreenshot();

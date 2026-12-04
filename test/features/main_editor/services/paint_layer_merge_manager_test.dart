@@ -383,4 +383,74 @@ void main() {
       expect(PaintLayerMergeManager.isMergeable(blended), isFalse);
     });
   });
+
+  group('PaintLayerMergeManager.mergeTimeRanges', () {
+    const frame = Duration(milliseconds: 100);
+
+    PaintLayer drawing(
+      String id, {
+      int? frameIndex,
+      PaintMode mode = PaintMode.freeStyle,
+    }) =>
+        _paintLayer(
+            mode: mode,
+            offsets: const [Offset(0, 0), Offset(10, 10)],
+            rawSize: const Size(10, 10),
+          )
+          ..id = id
+          ..startTime = frameIndex == null ? null : frame * frameIndex
+          ..endTime = frameIndex == null ? null : frame * (frameIndex + 1);
+
+    test('merges the drawings of each frame into one, where the top-most '
+        'was', () {
+      final first = drawing('a1', frameIndex: 0);
+      final second = drawing('b1', frameIndex: 1);
+      final firstAgain = drawing('a2', frameIndex: 0);
+
+      final result = PaintLayerMergeManager.mergeTimeRanges([
+        first,
+        second,
+        firstAgain,
+      ]);
+
+      expect(result, hasLength(2));
+      expect(result.first, same(second));
+      final merged = result.last;
+      expect(merged.items, hasLength(2));
+      expect((merged.startTime, merged.endTime), (Duration.zero, frame));
+    });
+
+    test('keeps a drawing that is alone in its frame as it is', () {
+      final layers = [drawing('a', frameIndex: 0), drawing('b', frameIndex: 1)];
+
+      expect(PaintLayerMergeManager.mergeTimeRanges(layers), layers);
+    });
+
+    test('does not merge across a drawing shown at the same time', () {
+      final layers = [
+        drawing('a1', frameIndex: 0),
+        drawing('always'),
+        drawing('a2', frameIndex: 0),
+      ];
+
+      expect(PaintLayerMergeManager.mergeTimeRanges(layers), layers);
+    });
+
+    test('never merges a censor area or a drawing that fails test', () {
+      final layers = [
+        drawing('blur1', frameIndex: 0, mode: PaintMode.blur),
+        drawing('blur2', frameIndex: 0, mode: PaintMode.blur),
+        drawing('kept1', frameIndex: 1),
+        drawing('kept2', frameIndex: 1),
+      ];
+
+      expect(
+        PaintLayerMergeManager.mergeTimeRanges(
+          layers,
+          test: (layer) => !layer.id.startsWith('kept'),
+        ),
+        layers,
+      );
+    });
+  });
 }

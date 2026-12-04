@@ -1,5 +1,10 @@
 # Changelog
 
+## 14.32.0
+- **FEAT**(paint-editor): Add `PaintEditorConfigs.onionSkin` (`OnionSkinConfigs`) and `PaintEditorState.setOnionSkin` to show the drawings that end just before, or start just after, the video position faintly beneath the canvas, for drawing an animation frame by frame. `maxDistance` limits how far from the video position, or from `distanceOrigin`, they may be. They cannot be erased and are not returned.
+- **FEAT**(paint-editor): Add `PaintEditorState.setDrawingTimeRange`: the strokes drawn next show only over that time range of the video. With `mergeNewLayersOnDone`, the strokes of each time range come back as one layer.
+- **FEAT**(main-editor): Add `PaintLayerMergeManager.mergeTimeRanges`, which merges the drawings that show over the same time range.
+
 ## 14.31.0
 - **FEAT**(main-editor): Add `LayerInteractionConfigs.interceptorsClaimPress`, so a press on a `GestureInterceptor` no longer selects a layer that overlaps it.
 

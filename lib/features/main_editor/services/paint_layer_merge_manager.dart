@@ -29,9 +29,15 @@ class PaintLayerMergeManager {
   /// blends with what is beneath it rather than with the drawings merged
   /// with it.
   static bool isMergeable(PaintLayer layer) {
-    return !layer.isCensor &&
-        layer.startTime == null &&
+    return layer.startTime == null &&
         layer.endTime == null &&
+        _isMergeableApartFromTime(layer);
+  }
+
+  /// Whether [layer] could take part in a merge, were it not for its time
+  /// range; see [isMergeable].
+  static bool _isMergeableApartFromTime(PaintLayer layer) {
+    return !layer.isCensor &&
         layer.animations.isEmpty &&
         !layer.hasKeyframes &&
         layer.mask == null &&
@@ -84,6 +90,73 @@ class PaintLayerMergeManager {
     endRun();
 
     return result;
+  }
+
+  /// Merges the layers in [layers] (given in z-order, bottom-most first)
+  /// that show over the same video time range and pass [test] into one layer
+  /// per range, placed where the top-most of them was, with that range.
+  ///
+  /// This is how the strokes of a frame-by-frame animation come back as one
+  /// layer per frame: drawings that never show together cannot cover each
+  /// other, so their order among each other does not matter. A layer that
+  /// shows at some of the same time, such as one without a time range, ends
+  /// the group below it, so the result looks exactly as [layers] did.
+  /// Layers without a time range, and layers that cannot be merged for any
+  /// other reason [isMergeable] gives, keep their place.
+  static List<PaintLayer> mergeTimeRanges(
+    List<PaintLayer> layers, {
+    bool Function(PaintLayer layer)? test,
+  }) {
+    bool isTimedMergeable(PaintLayer layer) =>
+        (layer.startTime != null || layer.endTime != null) &&
+        _isMergeableApartFromTime(layer) &&
+        (test?.call(layer) ?? true);
+
+    bool overlaps(PaintLayer a, PaintLayer b) {
+      final aStart = a.startTime ?? Duration.zero;
+      final bStart = b.startTime ?? Duration.zero;
+      final aEnd = a.endTime;
+      final bEnd = b.endTime;
+      return (aEnd == null || bStart < aEnd) && (bEnd == null || aStart < bEnd);
+    }
+
+    // The indices of the layers each group merges, bottom-most first.
+    final List<List<int>> groups = [];
+    final Map<(Duration?, Duration?), List<int>> open = {};
+    for (var i = 0; i < layers.length; i++) {
+      final layer = layers[i];
+      final key = (layer.startTime, layer.endTime);
+      final joins = isTimedMergeable(layer);
+      open.removeWhere(
+        (openKey, group) =>
+            !(joins && openKey == key) && overlaps(layers[group.last], layer),
+      );
+      if (!joins) continue;
+      final group = open[key];
+      if (group != null) {
+        group.add(i);
+      } else {
+        final created = [i];
+        groups.add(created);
+        open[key] = created;
+      }
+    }
+
+    final mergedAt = <int, PaintLayer>{};
+    final skipped = <int>{};
+    for (final group in groups) {
+      if (group.length < 2) continue;
+      final top = layers[group.last];
+      mergedAt[group.last] = merge([for (final i in group) layers[i]])
+        ..startTime = top.startTime
+        ..endTime = top.endTime;
+      skipped.addAll(group.take(group.length - 1));
+    }
+
+    return [
+      for (var i = 0; i < layers.length; i++)
+        if (!skipped.contains(i)) mergedAt[i] ?? layers[i],
+    ];
   }
 
   /// Merges [layers] (given in z-order, bottom-most first) into a single
