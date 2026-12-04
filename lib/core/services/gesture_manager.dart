@@ -21,9 +21,14 @@ class GestureManager {
   /// Resets automatically in the next frame.
   void stopPropagation() {
     _isBlocked = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _isBlocked = false;
-    });
+    // A post-frame callback does not ask for a frame. A tap on an interceptor
+    // that changes nothing on screen otherwise left it blocked, and the next
+    // press on a layer was dropped.
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) {
+        _isBlocked = false;
+      })
+      ..ensureVisualUpdate();
   }
 
   /// The pointer-down event [isPressClaimed] last hit tested, before any
