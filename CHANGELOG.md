@@ -1,5 +1,8 @@
 # Changelog
 
+## 14.33.0
+- **FEAT**(emoji-editor): Add the `package:pro_image_editor/emoji_picker.dart` library, which exports the emoji picker with its configs and default emoji set, `ProEmojiPickerView` and `EmojiStateManager`, for an app that shows the emoji editor's picker outside the editor. `pro_image_editor.dart` still exports only the emoji types its configs use.
+
 ## 14.32.0
 - **FEAT**(paint-editor): Add `PaintEditorConfigs.onionSkin` (`OnionSkinConfigs`) and `PaintEditorState.setOnionSkin` to show the drawings that end just before, or start just after, the video position faintly beneath the canvas, for drawing an animation frame by frame. `maxDistance` limits how far from the video position, or from `distanceOrigin`, they may be. They cannot be erased and are not returned.
 - **FEAT**(paint-editor): Add `PaintEditorState.setDrawingTimeRange`: the strokes drawn next show only over that time range of the video. With `mergeNewLayersOnDone`, the strokes of each time range come back as one layer.
