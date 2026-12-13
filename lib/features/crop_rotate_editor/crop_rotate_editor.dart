@@ -1007,6 +1007,8 @@ class CropRotateEditorState extends State<CropRotateEditor>
         await setImageInfos(activeHistory: activeHistory);
       }
 
+      if (!mounted) return;
+
       await initConfigs.onDone?.call(
         transformC,
         _transformHelperScale,
@@ -1084,6 +1086,7 @@ class CropRotateEditorState extends State<CropRotateEditor>
 
       initConfigs.callbacks.onCloseEditor?.call(EditorMode.cropRotate);
     }
+    if (!mounted) return;
     cropRotateEditorCallbacks?.handleDone();
     _interactionActive = false;
   }
@@ -1091,12 +1094,16 @@ class CropRotateEditorState extends State<CropRotateEditor>
   /// Takes a screenshot of the current editor state.
   @override
   void takeScreenshot() async {
-    if (!widget.initConfigs.convertToUint8List) return;
+    if (!mounted || !widget.initConfigs.convertToUint8List) return;
 
     await setImageInfos(activeHistory: activeHistory, forceUpdate: true);
+    if (!mounted) return;
+
     // Capture the screenshot in a post-frame callback to ensure the UI is
-    //fully rendered.
+    // fully rendered.
     WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+
       if (initialTransformConfigs == null &&
           history.length == 1 &&
           history.first.isEmpty) {

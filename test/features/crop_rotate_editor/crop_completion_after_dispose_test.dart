@@ -20,6 +20,28 @@ class _SyntheticRecorder extends ContentRecorderController {
       );
 
   final Uint8List bytes;
+  int backgroundCaptures = 0;
+  int capturesAfterDispose = 0;
+  bool disposed = false;
+
+  @override
+  Future<Uint8List?> capture({
+    required ImageInfos imageInfos,
+    List<ThreadCaptureState>? screenshots,
+    Size? targetSize,
+    Widget? widget,
+    OutputFormat? outputFormat,
+  }) async {
+    backgroundCaptures++;
+    if (disposed) capturesAfterDispose++;
+    return null;
+  }
+
+  @override
+  Future<void> destroy() async {
+    disposed = true;
+    await super.destroy();
+  }
 
   @override
   Future<Uint8List?> captureFinalScreenshot({
@@ -74,6 +96,9 @@ class _CropEditor extends StatefulWidget implements CropRotateEditor {
 class _StrictCropState extends CropRotateEditorState {
   bool _buildingParameters = false;
   final parametersFinished = Completer<void>.sync();
+  final imageInfosFinished = Completer<void>.sync();
+  bool observeImageInfos = false;
+  bool captureScreenshots = false;
 
   @override
   Future<CompleteParameters> getCompleteParameters({
@@ -89,7 +114,26 @@ class _StrictCropState extends CropRotateEditorState {
   }
 
   @override
-  void takeScreenshot() {}
+  void takeScreenshot() {
+    if (captureScreenshots) super.takeScreenshot();
+  }
+
+  @override
+  Future<void> setImageInfos({
+    TransformConfigs? activeHistory,
+    bool? forceUpdate,
+  }) async {
+    try {
+      await super.setImageInfos(
+        activeHistory: activeHistory,
+        forceUpdate: forceUpdate,
+      );
+    } finally {
+      if (observeImageInfos && !imageInfosFinished.isCompleted) {
+        imageInfosFinished.complete();
+      }
+    }
+  }
 
   @override
   CropRotateEditorInitConfigs get initConfigs {
@@ -125,6 +169,13 @@ void main() {
       VoidCallback? onClose,
       VoidCallback? onDone,
       void Function(CompleteParameters)? onTransform,
+      CropRotateEditorDone? onHostDone,
+      VoidCallback? onUpdate,
+      bool convertToUint8List = true,
+      bool provideImageInfos = false,
+      List<List<double>> filters = const [],
+      List<TuneAdjustmentMatrix> tuneAdjustments = const [],
+      List<Layer> layers = const [],
     }) async {
       final key = GlobalKey<_StrictCropState>();
       var ready = false;
@@ -136,13 +187,22 @@ void main() {
             initConfigs: CropRotateEditorInitConfigs(
               theme: ThemeData.dark(),
               appliedBlurFactor: 2,
-              convertToUint8List: true,
-              configs: const ProImageEditorConfigs(
-                imageGeneration: ImageGenerationConfigs(
+              appliedFilters: filters,
+              appliedTuneAdjustments: tuneAdjustments,
+              layers: layers,
+              convertToUint8List: convertToUint8List,
+              mainImageSize: convertToUint8List ? null : const Size(16, 16),
+              mainBodySize: convertToUint8List ? null : const Size(800, 600),
+              onDone: onHostDone,
+              enablePopWhenDone: false,
+              configs: ProImageEditorConfigs(
+                imageGeneration: const ImageGenerationConfigs(
                   enableBackgroundGeneration: false,
                   enableIsolateGeneration: false,
                 ),
                 cropRotateEditor: CropRotateEditorConfigs(
+                  enableProvideImageInfos: provideImageInfos,
+                  showLayers: false,
                   animationDuration: Duration.zero,
                   fadeInOutsideCropAreaAnimationDuration: Duration.zero,
                 ),
@@ -152,7 +212,10 @@ void main() {
                 onImageEditingComplete: onImageComplete,
                 onCloseEditor: (_) => onClose?.call(),
                 cropRotateEditorCallbacks: CropRotateEditorCallbacks(
-                  onUpdateUI: () => ready = true,
+                  onUpdateUI: () {
+                    ready = true;
+                    onUpdate?.call();
+                  },
                   onDone: onDone,
                   onTransformUpdateEnd: onTransform,
                 ),
@@ -161,11 +224,19 @@ void main() {
           ),
         ),
       );
-      for (var i = 0; i < 50 && !ready; i++) {
-        await tester.runAsync(pumpEventQueue);
+      if (convertToUint8List) {
+        for (
+          var i = 0;
+          i < 50 && (!ready || key.currentState?.imageInfos == null);
+          i++
+        ) {
+          await tester.runAsync(pumpEventQueue);
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        expect(ready, isTrue);
+        expect(key.currentState!.imageInfos, isNotNull);
         await tester.pump(const Duration(milliseconds: 100));
       }
-      expect(ready, isTrue);
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       final editor = key.currentState!;
@@ -190,14 +261,33 @@ void main() {
       'finishes with captured settings after removal during an image read',
       (tester) async {
         final image = _HeldImage(png);
-        final editor = await pumpEditor(tester, image);
+        final filter = List<double>.generate(
+          20,
+          (index) => index % 6 == 0 ? 1 : 0,
+        )..[4] = 10;
+        final tune = List<double>.generate(
+          20,
+          (index) => index % 6 == 0 ? 1 : 0,
+        )..[9] = 7;
+        final filters = [filter];
+        final layers = <Layer>[EmojiLayer(emoji: '🟢')];
+        final editor = await pumpEditor(
+          tester,
+          image,
+          filters: filters,
+          tuneAdjustments: [
+            TuneAdjustmentMatrix(id: 'brightness', value: 0.2, matrix: tune),
+          ],
+          layers: layers,
+        );
         final read = Completer<Uint8List>.sync();
         image.heldRead = read;
+        late Future<CompleteParameters> parameters;
         late Future<void> completed;
         await tester.runAsync(() async {
-          final completion = editor.getCompleteParameters(imageBytes: png);
+          parameters = editor.getCompleteParameters(imageBytes: png);
           // Observe errors before releasing the held read.
-          completed = expectLater(completion, completes);
+          completed = expectLater(parameters, completes);
           await image.readStarted.future;
         });
         await tester.pumpWidget(const SizedBox.shrink());
@@ -205,6 +295,11 @@ void main() {
         await tester.runAsync(() async {
           read.complete(png);
           await completed;
+          final result = await parameters;
+          expect(result.blur, 2);
+          expect(result.matrixFilterList, filters);
+          expect(result.matrixTuneAdjustmentsList, [tune]);
+          expect(result.layers, same(layers));
         });
       },
     );
@@ -333,5 +428,140 @@ void main() {
       });
       expect((closes, doneNotifications), (0, 0));
     });
+
+    for (final removeDuringRead in [false, true]) {
+      testWidgets(
+        removeDuringRead
+            ? 'transform-only Done stops after removal during the image read'
+            : 'transform-only Done delivers callbacks while mounted',
+        (tester) async {
+          final image = _HeldImage(png);
+          var hostCalls = 0;
+          var doneNotifications = 0;
+          var updates = 0;
+          final editor = await pumpEditor(
+            tester,
+            image,
+            convertToUint8List: false,
+            provideImageInfos: true,
+            onHostDone: (_, _, _) async => hostCalls++,
+            onDone: () => doneNotifications++,
+            onUpdate: () => updates++,
+          );
+          editor.imageInfos = null;
+          final read = Completer<Uint8List>.sync();
+          image.heldRead = read;
+          late Future<void> done;
+          await tester.runAsync(() async {
+            done = editor.done();
+            await image.readStarted.future;
+          });
+          expect(hostCalls, 0);
+          updates = 0;
+          if (removeDuringRead) {
+            await tester.pumpWidget(const SizedBox.shrink());
+            expect(editor.mounted, isFalse);
+          }
+          await tester.runAsync(() async {
+            read.complete(png);
+            await done;
+          });
+          await tester.pumpWidget(const SizedBox.shrink());
+          expect((
+            hostCalls,
+            doneNotifications,
+            updates,
+          ), removeDuringRead ? (0, 0, 0) : (1, 1, 1));
+        },
+      );
+    }
+
+    for (final removeDuringCallback in [false, true]) {
+      testWidgets(
+        removeDuringCallback
+            ? 'transform-only Done stops after removal during its host callback'
+            : 'transform-only Done finishes an awaited host callback',
+        (tester) async {
+          final image = _HeldImage(png);
+          final callbackStarted = Completer<void>.sync();
+          final releaseCallback = Completer<void>.sync();
+          var doneNotifications = 0;
+          var updates = 0;
+          final editor = await pumpEditor(
+            tester,
+            image,
+            convertToUint8List: false,
+            onHostDone: (_, _, _) {
+              callbackStarted.complete();
+              return releaseCallback.future;
+            },
+            onDone: () => doneNotifications++,
+            onUpdate: () => updates++,
+          );
+          late Future<void> done;
+          await tester.runAsync(() async {
+            done = editor.done();
+            await callbackStarted.future;
+          });
+          updates = 0;
+          if (removeDuringCallback) {
+            await tester.pumpWidget(const SizedBox.shrink());
+            expect(editor.mounted, isFalse);
+          }
+          await tester.runAsync(() async {
+            releaseCallback.complete();
+            await done;
+          });
+          await tester.pumpWidget(const SizedBox.shrink());
+          expect((
+            doneNotifications,
+            updates,
+          ), removeDuringCallback ? (0, 0) : (1, 1));
+        },
+      );
+    }
+
+    for (final removal in ['none', 'image read', 'queued frame']) {
+      testWidgets('background screenshot with removal at $removal', (
+        tester,
+      ) async {
+        final image = _HeldImage(png);
+        final editor = await pumpEditor(tester, image);
+        final originalRecorder = editor.screenshotCtrl;
+        final recorder = _SyntheticRecorder(png);
+        editor
+          ..screenshotCtrl = recorder
+          ..captureScreenshots = true
+          ..observeImageInfos = true;
+        final read = Completer<Uint8List>.sync();
+        if (removal == 'image read') image.heldRead = read;
+        await tester.runAsync(() async {
+          editor.takeScreenshot();
+          if (removal == 'image read') {
+            await image.readStarted.future;
+          } else {
+            await editor.imageInfosFinished.future;
+            await pumpEventQueue();
+          }
+        });
+        if (removal != 'none') {
+          await tester.pumpWidget(const SizedBox.shrink());
+          expect(editor.mounted, isFalse);
+        }
+        if (removal == 'image read') {
+          await tester.runAsync(() async {
+            read.complete(png);
+            await editor.imageInfosFinished.future;
+            await pumpEventQueue();
+          });
+        }
+        tester.binding.scheduleFrame();
+        await tester.pump();
+        await tester.pumpWidget(const SizedBox.shrink());
+        await originalRecorder.destroy();
+        expect(recorder.backgroundCaptures, removal == 'none' ? 1 : 0);
+        expect(recorder.capturesAfterDispose, 0);
+      });
+    }
   });
 }
