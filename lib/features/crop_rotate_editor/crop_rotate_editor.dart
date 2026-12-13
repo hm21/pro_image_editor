@@ -1073,10 +1073,14 @@ class CropRotateEditorState extends State<CropRotateEditor>
         final completeParams = await getCompleteParameters(
           imageBytes: imageBytes,
         );
-        await callbacks.onCompleteWithParameters?.call(completeParams);
+        if (mounted) {
+          await callbacks.onCompleteWithParameters?.call(completeParams);
+        }
       }
 
       LoadingDialog.instance.hide();
+
+      if (!mounted) return;
 
       initConfigs.callbacks.onCloseEditor?.call(EditorMode.cropRotate);
     }

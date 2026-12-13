@@ -345,6 +345,8 @@ mixin CropAreaHistory
       imageBytes: Uint8List(0),
     );
 
+    if (!mounted) return;
+
     callback(completeParams);
   }
 
@@ -532,6 +534,13 @@ mixin CropAreaHistory
   Future<CompleteParameters> getCompleteParameters({
     required Uint8List imageBytes,
   }) async {
+    // Image reads and decoding may outlive the editor's widget.
+    final blur = appliedBlurFactor;
+    final filters = appliedFilters;
+    final tuneMatrices = appliedTuneAdjustments
+        .map((item) => item.matrix)
+        .toList();
+    final currentLayers = layers ?? [];
     TransformConfigs transformC =
         !canRedo && !canUndo && initialTransformConfigs != null
         ? initialTransformConfigs!
@@ -556,11 +565,9 @@ mixin CropAreaHistory
     Offset? outputOffset = transformC.getCropStartOffset(originalImageSize);
 
     return CompleteParameters(
-      blur: appliedBlurFactor,
-      matrixFilterList: appliedFilters,
-      matrixTuneAdjustmentsList: appliedTuneAdjustments
-          .map((item) => item.matrix)
-          .toList(),
+      blur: blur,
+      matrixFilterList: filters,
+      matrixTuneAdjustmentsList: tuneMatrices,
       cropWidth: isTransformed ? outputSize.width.round() : null,
       cropHeight: isTransformed ? outputSize.height.round() : null,
       cropX: isTransformed ? outputOffset.dx.round() : null,
@@ -575,7 +582,7 @@ mixin CropAreaHistory
       endTime: null,
       image: imageBytes,
       isTransformed: isTransformed,
-      layers: layers ?? [],
+      layers: currentLayers,
       originalImageSize: null,
       temporaryDecodedImageSize: null,
       bodySize: null,
