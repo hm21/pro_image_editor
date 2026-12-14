@@ -1,0 +1,367 @@
+import 'dart:ui' as ui;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:pro_image_editor/features/text_editor/utils/rounded_background_painter.dart';
+import 'package:pro_image_editor/features/text_editor/widgets/rounded_background_text/rounded_background_text.dart';
+import 'package:pro_image_editor/features/text_editor/widgets/rounded_background_text/rounded_background_text_field.dart';
+import 'package:pro_image_editor/pro_image_editor.dart';
+import 'package:pro_image_editor/shared/widgets/layer/layer_widget.dart';
+
+void main() {
+  const pink = Color(0xFFFF00FF);
+  const neon = TextLayerEffect(type: TextLayerEffectType.neon, color: pink);
+  const glitch = TextLayerEffect(type: TextLayerEffectType.glitch);
+  const shine = TextLayerEffect(type: TextLayerEffectType.shine);
+
+  /// A frame of the glitch without a burst, and one with.
+  const calmFrame = 0;
+  const burstFrame = 3;
+
+  /// How far into the layer [frame] of [effect] shows.
+  Duration timeOf(TextLayerEffect effect, int frame) =>
+      effect.frameDuration * frame + const Duration(milliseconds: 1);
+
+  TextLayer buildLayer({
+    TextLayerEffect? effect,
+    List<TextHighlight> highlights = const [],
+  }) => TextLayer(
+    text: 'Glitch',
+    color: const Color(0xFFFFFFFF),
+    background: const Color(0x00000000),
+    colorMode: LayerBackgroundMode.onlyColor,
+    effect: effect,
+    highlights: highlights,
+    startTime: Duration.zero,
+    endTime: const Duration(seconds: 4),
+  );
+
+  group('Text layer effect', () {
+    late ValueNotifier<Duration> playTime;
+
+    setUp(() => playTime = ValueNotifier(Duration.zero));
+    tearDown(() => playTime.dispose());
+
+    Future<void> pumpLayer(
+      WidgetTester tester,
+      TextLayer layer, {
+      ValueNotifier<Duration>? playTimeNotifier,
+    }) {
+      return tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Stack(
+              children: [
+                LayerWidget(
+                  editorBodySize: const Size(400, 400),
+                  layer: layer,
+                  configs: const ProImageEditorConfigs(),
+                  playTimeNotifier: playTimeNotifier,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    RoundedBackgroundTextPainter painter(WidgetTester tester) {
+      final customPaint = tester.widget<CustomPaint>(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is CustomPaint &&
+              widget.painter is RoundedBackgroundTextPainter,
+        ),
+      );
+      return customPaint.painter! as RoundedBackgroundTextPainter;
+    }
+
+    RoundedBackgroundText text(WidgetTester tester) => tester
+        .widget<RoundedBackgroundText>(find.byType(RoundedBackgroundText));
+
+    group('preview', () {
+      testWidgets('casts the halo of a neon effect around the glyphs', (
+        tester,
+      ) async {
+        await pumpLayer(tester, buildLayer(effect: neon));
+
+        final shadows = text(tester).text.style?.shadows ?? const <Shadow>[];
+        expect(shadows, isNotEmpty);
+        expect(shadows.every((shadow) => shadow.color == pink), isTrue);
+      });
+
+      testWidgets('grows the layer by the room the effect takes', (
+        tester,
+      ) async {
+        await pumpLayer(tester, buildLayer());
+        final plain = tester.getSize(find.byType(RoundedBackgroundText));
+
+        await pumpLayer(tester, buildLayer(effect: neon));
+        final glowing = tester.getSize(find.byType(RoundedBackgroundText));
+
+        expect(glowing.width, greaterThan(plain.width));
+        expect(glowing.height, greaterThan(plain.height));
+      });
+
+      testWidgets('slides bands of a glitch only while it bursts', (
+        tester,
+      ) async {
+        await pumpLayer(
+          tester,
+          buildLayer(effect: glitch),
+          playTimeNotifier: playTime,
+        );
+
+        playTime.value = timeOf(glitch, calmFrame);
+        await tester.pump();
+        final calmSize = tester.getSize(find.byType(RoundedBackgroundText));
+        expect(painter(tester).slices, isEmpty);
+
+        playTime.value = timeOf(glitch, burstFrame);
+        await tester.pump();
+        expect(painter(tester).slices, isNotEmpty);
+        // Every frame takes the same room, so the layer does not jump.
+        expect(tester.getSize(find.byType(RoundedBackgroundText)), calmSize);
+      });
+
+      testWidgets('sweeps the band of a shine and lets it rest', (
+        tester,
+      ) async {
+        await pumpLayer(
+          tester,
+          buildLayer(effect: shine),
+          playTimeNotifier: playTime,
+        );
+
+        playTime.value = timeOf(shine, shine.stillFrame);
+        await tester.pump();
+        expect(text(tester).gradient, isNotNull);
+
+        playTime.value = timeOf(shine, 50);
+        await tester.pump();
+        expect(text(tester).gradient, isNull);
+      });
+
+      testWidgets('shows the still frame without a playback position', (
+        tester,
+      ) async {
+        await pumpLayer(tester, buildLayer(effect: glitch));
+
+        expect(
+          painter(tester).slices,
+          glitch.slicesAt(text(tester).text.style!.fontSize!, burstFrame),
+        );
+      });
+
+      testWidgets('holds the still frame on text with highlights', (
+        tester,
+      ) async {
+        await pumpLayer(
+          tester,
+          buildLayer(
+            effect: glitch,
+            highlights: const [
+              TextHighlight(
+                start: 0,
+                end: 3,
+                startTime: Duration.zero,
+                endTime: Duration(seconds: 4),
+              ),
+            ],
+          ),
+          playTimeNotifier: playTime,
+        );
+
+        playTime.value = timeOf(glitch, calmFrame);
+        await tester.pump();
+
+        expect(painter(tester).slices, isNotEmpty);
+      });
+    });
+
+    group('captureAllLayers', () {
+      Future<ui.Image> decode(Uint8List bytes) async =>
+          (await (await ui.instantiateImageCodec(bytes)).getNextFrame()).image;
+
+      Future<ExportedLayer> capture(
+        WidgetTester tester,
+        TextLayer layer,
+      ) async {
+        await pumpLayer(tester, layer, playTimeNotifier: playTime);
+        late ExportedLayer exported;
+        await tester.runAsync(() async {
+          exported = (await Layer.captureAllLayers(
+            layers: [layer],
+            pixelRatio: 1,
+            applyTransforms: false,
+          )).single;
+        });
+        return exported;
+      }
+
+      testWidgets('captures every frame of a playing effect at one size', (
+        tester,
+      ) async {
+        // The screen shows a calm frame; the capture must not depend on it.
+        playTime.value = timeOf(glitch, calmFrame);
+        final exported = await capture(tester, buildLayer(effect: glitch));
+
+        expect(exported.effectFrames, hasLength(glitch.frameCount));
+        expect(exported.effectFrameDuration, glitch.frameDuration);
+        expect(exported.frames, hasLength(1));
+        await tester.runAsync(() async {
+          final base = await decode(exported.bytes);
+          for (final frame in exported.effectFrames) {
+            final image = await decode(frame);
+            expect(image.width, base.width);
+            expect(image.height, base.height);
+            image.dispose();
+          }
+          base.dispose();
+        });
+        expect(
+          listEquals(
+            exported.effectFrames[calmFrame],
+            exported.effectFrames[burstFrame],
+          ),
+          isFalse,
+        );
+        // The base image is the still frame.
+        expect(exported.bytes, exported.effectFrames[glitch.stillFrame]);
+      });
+
+      testWidgets('captures no frames for an effect that does not move', (
+        tester,
+      ) async {
+        final exported = await capture(tester, buildLayer(effect: neon));
+
+        expect(exported.effectFrames, isEmpty);
+        expect(exported.effectFrameDuration, Duration.zero);
+      });
+
+      testWidgets('captures no frames for an effect held on its still frame', (
+        tester,
+      ) async {
+        final exported = await capture(
+          tester,
+          buildLayer(
+            effect: glitch,
+            highlights: const [
+              TextHighlight(
+                start: 0,
+                end: 3,
+                startTime: Duration.zero,
+                endTime: Duration(seconds: 1),
+              ),
+            ],
+          ),
+        );
+
+        expect(exported.effectFrames, isEmpty);
+      });
+    });
+  });
+
+  group('TextEditor effect', () {
+    final key = GlobalKey<TextEditorState>();
+    TextLayer? result;
+
+    Future<TextEditorState> open(WidgetTester tester, TextLayer? layer) async {
+      result = null;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async {
+                result = await Navigator.of(context).push<TextLayer>(
+                  MaterialPageRoute(
+                    builder: (_) => TextEditor(
+                      key: key,
+                      theme: ThemeData.dark(),
+                      layer: layer,
+                      configs: const ProImageEditorConfigs(
+                        textEditor: TextEditorConfigs(
+                          style: TextEditorStyle(inputShadows: null),
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      return key.currentState!;
+    }
+
+    Future<TextLayer?> finish(
+      WidgetTester tester,
+      TextEditorState editor,
+    ) async {
+      editor.done();
+      await tester.pumpAndSettle();
+      return result;
+    }
+
+    testWidgets('gives the edited text the effect it was set to', (
+      tester,
+    ) async {
+      final editor = await open(tester, TextLayer(text: 'Hello'));
+      editor.setEffect(neon);
+
+      expect((await finish(tester, editor))!.effect, neon);
+    });
+
+    testWidgets('keeps the effect of the layer it edits', (tester) async {
+      final editor = await open(tester, TextLayer(text: 'Hello', effect: neon));
+
+      expect(editor.effect, neon);
+      expect((await finish(tester, editor))!.effect, neon);
+    });
+
+    testWidgets('removes the effect when it is set to none', (tester) async {
+      final editor = await open(tester, TextLayer(text: 'Hello', effect: neon));
+      editor.setEffect(null);
+
+      expect((await finish(tester, editor))!.effect, isNull);
+    });
+
+    testWidgets('draws the effect on the text being typed', (tester) async {
+      final editor = await open(tester, TextLayer(text: 'Hello'));
+      editor.setEffect(neon);
+      await tester.pump();
+
+      final field = tester.widget<RoundedBackgroundTextField>(
+        find.byType(RoundedBackgroundTextField),
+      );
+      expect(field.style.shadows, isNotEmpty);
+      expect(field.style.shadows!.every((s) => s.color == pink), isTrue);
+    });
+
+    testWidgets('plays an animated effect while the text is typed', (
+      tester,
+    ) async {
+      final editor = await open(tester, TextLayer(text: 'Hello'));
+      editor.setEffect(shine);
+      await tester.pump();
+
+      RoundedBackgroundTextField field() =>
+          tester.widget<RoundedBackgroundTextField>(
+            find.byType(RoundedBackgroundTextField),
+          );
+      // The band rests at the start of the loop and has crossed half the
+      // text a third of a second in.
+      expect(field().gradient, isNull);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(field().gradient, isNotNull);
+
+      editor.setEffect(null);
+      await tester.pumpAndSettle();
+    });
+  });
+}

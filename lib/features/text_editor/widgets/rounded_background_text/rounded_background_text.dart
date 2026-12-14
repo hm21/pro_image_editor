@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '/core/models/layers/text_gradient.dart';
 import '/core/models/layers/text_layer_box.dart';
+import '/core/models/layers/text_layer_effect.dart';
 import '../../utils/rounded_background_painter.dart';
 import '../../utils/scaled_text_lines.dart';
 import '../../utils/text_curve.dart';
@@ -44,6 +45,8 @@ class RoundedBackgroundText extends StatelessWidget {
     this.box,
     this.gradient,
     this.curvature = 0,
+    this.effectSlices = const [],
+    this.effectReach = Offset.zero,
   }) : text = TextSpan(text: text, style: style);
 
   /// Creates a [RoundedBackgroundText] widget with rich text using
@@ -71,6 +74,8 @@ class RoundedBackgroundText extends StatelessWidget {
     this.box,
     this.gradient,
     this.curvature = 0,
+    this.effectSlices = const [],
+    this.effectReach = Offset.zero,
   });
 
   /// A flag to enable or disable hitBox correction for the text.
@@ -189,6 +194,23 @@ class RoundedBackgroundText extends StatelessWidget {
   /// Text with a placeholder, or a line limit from the ambient
   /// [DefaultTextStyle], stays straight.
   final double curvature;
+
+  /// Horizontal bands of the text drawn shifted sideways, such as by a
+  /// glitch (see `TextLayerEffect.slicesAt`), or empty to draw it whole.
+  ///
+  /// Each band is cut out of everything the widget paints, background
+  /// included, and the bands are measured against the height the widget
+  /// paints at. Hit testing ignores the shift.
+  final List<TextLayerEffectSlice> effectSlices;
+
+  /// How far beyond the glyphs an effect draws that the shadows of [text]
+  /// leave out, on each axis, such as [effectSlices] shifted sideways (see
+  /// `TextLayerEffect.reachFor`).
+  ///
+  /// When [reserveEffectSpace] is set, the widget grows by at least this
+  /// much, on top of its outline, so a capture of its bounds does not cut
+  /// the effect off.
+  final Offset effectReach;
 
   bool get _hasOutline => outlineWidth > 0 && outlineColor.a > 0;
 
@@ -416,6 +438,7 @@ class RoundedBackgroundText extends StatelessWidget {
         ? _effectSpace(
             outlineWidth: hasOutline ? outlineWidth : 0,
             shadows: shadows,
+            reach: effectReach,
           )
         : Offset.zero;
 
@@ -538,6 +561,7 @@ class RoundedBackgroundText extends StatelessWidget {
       final effects = _effectSpace(
         outlineWidth: hasOutline ? outlineWidth : 0,
         shadows: shadows,
+        reach: effectReach,
       );
       final lineHeight = painter.preferredLineHeight;
       final referenceY = bend > 0
@@ -626,12 +650,14 @@ class RoundedBackgroundText extends StatelessWidget {
             ? _effectSpace(
                 outlineWidth: hasOutline ? outlineWidth : 0,
                 shadows: shadows,
+                reach: effectReach,
               )
             : Offset.zero,
         scaledText: bent == null ? scaleGlyphs() : const {},
         curve: bent?.curve,
         curvedText: bent?.runs ?? const {},
         curvedBounds: bent?.bounds,
+        slices: effectSlices,
       );
     }
 
@@ -875,9 +901,10 @@ class RoundedBackgroundText extends StatelessWidget {
   static Offset _effectSpace({
     required double outlineWidth,
     required List<Shadow> shadows,
+    Offset reach = Offset.zero,
   }) {
-    double dx = outlineWidth;
-    double dy = outlineWidth;
+    double dx = outlineWidth + reach.dx.abs();
+    double dy = outlineWidth + reach.dy.abs();
     for (final shadow in shadows) {
       // A gaussian blur fades out within three sigma.
       final blur = shadow.blurRadius > 0

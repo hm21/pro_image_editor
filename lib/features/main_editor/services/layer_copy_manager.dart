@@ -150,6 +150,7 @@ class LayerCopyManager {
       gradient: layer.gradient,
       wrapAtLayerBounds: layer.wrapAtLayerBounds,
       curvature: layer.curvature,
+      effect: layer.effect,
       uppercase: layer.uppercase,
       highlights: List<TextHighlight>.of(layer.highlights),
       highlightColor: layer.highlightColor,

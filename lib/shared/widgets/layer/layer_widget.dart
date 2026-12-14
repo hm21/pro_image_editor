@@ -666,18 +666,20 @@ class _LayerContentItem extends StatelessWidget {
     }
 
     final textLayer = layer is TextLayer ? layer as TextLayer : null;
-    // Text whose look follows the playback position: its highlights or a
-    // reveal change what the boundary shows.
+    // Text whose look follows the playback position: its highlights, a
+    // reveal or an animated effect change what the boundary shows.
     final timedText =
         textLayer != null &&
             (textLayer.highlights.isNotEmpty ||
-                textLayer.animations.any((a) => a.isTextReveal))
+                textLayer.animations.any((a) => a.isTextReveal) ||
+                (textLayer.effect?.isAnimated ?? false))
         ? textLayer
         : null;
     Future<ui.Image> renderText(
       double pixelRatio, {
       int? highlightIndex,
       int? revealedLength,
+      int? effectFrame,
     }) {
       final box =
           layer.repaintBoundaryKey.currentContext?.findRenderObject()
@@ -694,6 +696,7 @@ class _LayerContentItem extends StatelessWidget {
         mainEditorLayer: _mainEditorTextLayer,
         highlightIndex: highlightIndex,
         revealedLength: revealedLength,
+        effectFrame: effectFrame,
       );
     }
 
@@ -732,6 +735,9 @@ class _LayerContentItem extends StatelessWidget {
                   renderText(pixelRatio, highlightIndex: highlightIndex)
             : null,
         renderTextState: timedText != null ? renderText : null,
+        renderEffectFrame: timedText?.playsEffect ?? false
+            ? (pixelRatio, frame) => renderText(pixelRatio, effectFrame: frame)
+            : null,
         renderPaintState: drawsOn
             ? (pixelRatio, drawnFraction) =>
                   renderPaint(pixelRatio, drawnFraction: drawnFraction)

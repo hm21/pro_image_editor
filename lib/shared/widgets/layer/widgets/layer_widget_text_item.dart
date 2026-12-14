@@ -75,6 +75,9 @@ class LayerWidgetTextItem extends StatefulWidget {
   /// shows whichever highlight the playback position happens to be on.
   /// [bounds] is the part of the layer the image holds, see
   /// [RoundedBackgroundText.toImage].
+  ///
+  /// [TextLayer.effect] is drawn at [effectFrame], or at its
+  /// `TextLayerEffect.stillFrame` when that is `null`.
   static Future<ui.Image> renderContent(
     BuildContext context, {
     required TextLayer layer,
@@ -86,6 +89,7 @@ class LayerWidgetTextItem extends StatefulWidget {
     TextLayer? mainEditorLayer,
     int? highlightIndex,
     int? revealedLength,
+    int? effectFrame,
   }) {
     return _buildText(
       layer: layer,
@@ -94,6 +98,7 @@ class LayerWidgetTextItem extends StatefulWidget {
       mainEditorLayer: mainEditorLayer,
       highlightIndex: highlightIndex,
       revealedLength: revealedLength,
+      effectFrame: effectFrame ?? layer.effect?.stillFrame ?? 0,
     ).toImage(context, size: size, pixelRatio: pixelRatio, bounds: bounds);
   }
 
@@ -179,6 +184,7 @@ class LayerWidgetTextItem extends StatefulWidget {
     required TextLayer? mainEditorLayer,
     required int? highlightIndex,
     int? revealedLength,
+    int effectFrame = 0,
     Function(bool hasHit)? onHitTestResult,
   }) {
     var fontSize = textEditorConfigs.initFontSize * layer.scale;
@@ -216,6 +222,22 @@ class LayerWidgetTextItem extends StatefulWidget {
       finalStyle = style;
     }
 
+    // The effect is measured against the font size the text renders at, so
+    // it grows with the text.
+    final effect = layer.effect;
+    final renderedFontSize = style.fontSize!;
+    if (effect != null) {
+      final effectShadows = effect.shadowsAt(
+        renderedFontSize,
+        frame: effectFrame,
+      );
+      if (effectShadows.isNotEmpty) {
+        finalStyle = finalStyle.copyWith(
+          shadows: [...?finalStyle.shadows, ...effectShadows],
+        );
+      }
+    }
+
     final box = layer.box;
 
     return RoundedBackgroundText.rich(
@@ -234,10 +256,18 @@ class LayerWidgetTextItem extends StatefulWidget {
       leadingDistribution: textEditorConfigs.style.leadingDistribution,
       outlineWidth: layer.outlineWidth * effectScale,
       outlineColor: layer.outlineColor,
-      gradient: layer.gradient,
+      gradient:
+          effect?.gradientAt(
+            effectFrame,
+            textColor: layer.color,
+            gradient: layer.gradient,
+          ) ??
+          layer.gradient,
       curvature: layer.curvature,
       reserveEffectSpace: true,
       visibleLength: revealedLength,
+      effectSlices: effect?.slicesAt(renderedFontSize, effectFrame) ?? const [],
+      effectReach: effect?.reachFor(renderedFontSize) ?? Offset.zero,
     );
   }
 
@@ -287,6 +317,7 @@ class LayerWidgetTextItem extends StatefulWidget {
 class _LayerWidgetTextItemState extends State<LayerWidgetTextItem> {
   int? _highlightIndex;
   int? _revealedLength;
+  int _effectFrame = 0;
 
   @override
   void initState() {
@@ -294,6 +325,7 @@ class _LayerWidgetTextItemState extends State<LayerWidgetTextItem> {
     widget.playTimeNotifier?.addListener(_onPlayTimeChanged);
     _highlightIndex = _resolveHighlightIndex();
     _revealedLength = _resolveRevealedLength();
+    _effectFrame = _resolveEffectFrame();
   }
 
   @override
@@ -305,6 +337,7 @@ class _LayerWidgetTextItemState extends State<LayerWidgetTextItem> {
     }
     _highlightIndex = _resolveHighlightIndex();
     _revealedLength = _resolveRevealedLength();
+    _effectFrame = _resolveEffectFrame();
   }
 
   @override
@@ -314,17 +347,29 @@ class _LayerWidgetTextItemState extends State<LayerWidgetTextItem> {
   }
 
   /// The playback position moves every frame while a highlight stays on for a
-  /// whole word, so this only rebuilds when the active highlight or the
-  /// revealed part of the text changes.
+  /// whole word, so this only rebuilds when the active highlight, the
+  /// revealed part of the text or the frame of an animated effect changes.
   void _onPlayTimeChanged() {
     final index = _resolveHighlightIndex();
     final revealed = _resolveRevealedLength();
-    if (index != _highlightIndex || revealed != _revealedLength) {
+    final effectFrame = _resolveEffectFrame();
+    if (index != _highlightIndex ||
+        revealed != _revealedLength ||
+        effectFrame != _effectFrame) {
       setState(() {
         _highlightIndex = index;
         _revealedLength = revealed;
+        _effectFrame = effectFrame;
       });
     }
+  }
+
+  /// The frame of the layer's effect the playback position is on, or its
+  /// still frame without a playback position.
+  int _resolveEffectFrame() {
+    final playTime = widget.playTimeNotifier;
+    if (playTime == null) return widget.layer.effect?.stillFrame ?? 0;
+    return widget.layer.effectFrameAt(playTime.value);
   }
 
   int? _resolveRevealedLength() {
@@ -362,6 +407,7 @@ class _LayerWidgetTextItemState extends State<LayerWidgetTextItem> {
       mainEditorLayer: widget.mainEditorLayer,
       highlightIndex: _highlightIndex,
       revealedLength: _revealedLength,
+      effectFrame: _effectFrame,
       onHitTestResult: _handleLayerHit,
     );
   }
@@ -372,9 +418,15 @@ class _LayerWidgetTextItemState extends State<LayerWidgetTextItem> {
     final configs = widget.textEditorConfigs;
     final fontSize = configs.initFontSize * layer.scale * session.fontScale;
     final effectScale = layer.scale * session.fontScale;
-    final style = session.selectedTextStyle
+    final effect = layer.effect;
+    var style = session.selectedTextStyle
         .scaleLayerEffects(effectScale)
         .copyWith(fontSize: fontSize, color: session.textColor);
+    final effectShadows =
+        effect?.shadowsAt(fontSize, frame: _effectFrame) ?? const <Shadow>[];
+    if (effectShadows.isNotEmpty) {
+      style = style.copyWith(shadows: [...?style.shadows, ...effectShadows]);
+    }
     final box = session.editingBox(layer);
     final scaledBox = box?.copyWith(size: box.size * layer.scale);
     final wrapWidth = layer.maxTextWidth == null
@@ -395,7 +447,13 @@ class _LayerWidgetTextItemState extends State<LayerWidgetTextItem> {
       cursorHeight: fontSize,
       outlineWidth: session.outlineWidth * effectScale,
       outlineColor: session.outlineColor,
-      gradient: session.gradient,
+      gradient:
+          effect?.gradientAt(
+            _effectFrame,
+            textColor: session.textColor,
+            gradient: session.gradient,
+          ) ??
+          session.gradient,
       curvature: session.curvature,
       box: scaledBox,
       // The editor ends the edit on a click outside the layer. Any other

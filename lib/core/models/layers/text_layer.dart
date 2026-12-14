@@ -38,6 +38,8 @@ class TextLayer extends Layer {
   /// (it wraps by default).
   /// The [curvature] parameter bends the text into an arc (straight by
   /// default).
+  /// The [effect] parameter draws a look such as a glow or a glitch on the
+  /// glyphs (none by default).
   /// The [uppercase] parameter draws the text in capital letters without
   /// changing [text] (off by default).
   /// The other optional parameters such as [textStyle], [offset], [rotation],
@@ -61,6 +63,7 @@ class TextLayer extends Layer {
     this.gradient,
     this.wrapAtLayerBounds = true,
     this.curvature = 0,
+    this.effect,
     this.uppercase = false,
     List<TextHighlight>? highlights,
     this.highlightColor = kDefaultTextHighlightColor,
@@ -166,6 +169,11 @@ class TextLayer extends Layer {
             Map<String, dynamic>.from(map[keyConverter('gradient')] as Map),
           )
         : null;
+    final effect = map[keyConverter('effect')] is Map
+        ? TextLayerEffect.fromMap(
+            Map<String, dynamic>.from(map[keyConverter('effect')] as Map),
+          )
+        : null;
 
     /// Constructs and returns a TextLayer instance with properties derived
     /// from the map.
@@ -206,6 +214,7 @@ class TextLayer extends Layer {
       curvature: clampCurvature(
         tryParseDouble(map[keyConverter('curvature')]) ?? 0,
       ),
+      effect: effect,
       uppercase: map[keyConverter('uppercase')] ?? false,
       textStyle:
           fontFamily != null ||
@@ -389,6 +398,37 @@ class TextLayer extends Layer {
   /// Whether the text is bent into an arc, see [curvature].
   bool get isCurved => clampCurvature(curvature) != 0;
 
+  /// A look drawn on the glyphs, such as a neon halo, a 3D block or a
+  /// glitch, or `null` for none. See [TextLayerEffect].
+  ///
+  /// It is drawn over the whole text, its outline included, and the layer
+  /// grows by the room it takes, keeping its center. Set it to `null` to
+  /// remove the effect; [copyWith] cannot clear it.
+  ///
+  /// An animated effect plays only while [playsEffect]; otherwise the layer
+  /// shows its `TextLayerEffect.stillFrame`.
+  TextLayerEffect? effect;
+
+  /// Whether [effect] is animated and plays over time.
+  ///
+  /// A text with [highlights] or a text reveal already changes what it shows
+  /// over time, so an animated effect on it holds its
+  /// `TextLayerEffect.stillFrame` instead of playing.
+  bool get playsEffect =>
+      (effect?.isAnimated ?? false) &&
+      highlights.isEmpty &&
+      !animations.any((animation) => animation.isTextReveal);
+
+  /// The frame of [effect] that shows [time] into the video, counted from
+  /// [startTime], or its `TextLayerEffect.stillFrame` while it does not
+  /// [playsEffect]. `0` without an effect.
+  int effectFrameAt(Duration time) {
+    final effect = this.effect;
+    if (effect == null) return 0;
+    if (!playsEffect) return effect.stillFrame;
+    return effect.frameAt(time - (startTime ?? Duration.zero));
+  }
+
   /// Parts of [text] that light up in [highlightColor] while the video plays
   /// through them, such as the words of a caption as they are spoken.
   ///
@@ -551,6 +591,8 @@ class TextLayer extends Layer {
       if (!wrapAtLayerBounds) 'wrapAtLayerBounds': wrapAtLayerBounds,
       if (isCurved)
         'curvature': clampCurvature(curvature).roundSmart(maxDecimalPlaces),
+      if (effect != null)
+        'effect': effect!.toMap(maxDecimalPlaces: maxDecimalPlaces),
       if (uppercase) 'uppercase': uppercase,
     };
     return result;
@@ -628,6 +670,10 @@ class TextLayer extends Layer {
       // previous step's curve.
       if (clampCurvature(paintLayer.curvature) != clampCurvature(curvature))
         'curvature': clampCurvature(curvature).roundSmart(maxDecimalPlaces),
+      // `null` is written too, so a removed effect does not come back from
+      // the previous step.
+      if (paintLayer.effect != effect)
+        'effect': effect?.toMap(maxDecimalPlaces: maxDecimalPlaces),
       // `false` is written too, so capitals that are turned off do not
       // import the previous step's `true`.
       if (paintLayer.uppercase != uppercase) 'uppercase': uppercase,
@@ -668,6 +714,7 @@ class TextLayer extends Layer {
     TextGradient? gradient,
     bool? wrapAtLayerBounds,
     double? curvature,
+    TextLayerEffect? effect,
     bool? uppercase,
     List<TextHighlight>? highlights,
     Color? highlightColor,
@@ -710,6 +757,7 @@ class TextLayer extends Layer {
       gradient: gradient ?? this.gradient,
       wrapAtLayerBounds: wrapAtLayerBounds ?? this.wrapAtLayerBounds,
       curvature: curvature ?? this.curvature,
+      effect: effect ?? this.effect,
       uppercase: uppercase ?? this.uppercase,
       highlights: highlights ?? this.highlights,
       highlightColor: highlightColor ?? this.highlightColor,
@@ -758,6 +806,7 @@ class TextLayer extends Layer {
       ..add(DiagnosticsProperty<TextGradient>('gradient', gradient))
       ..add(DiagnosticsProperty<bool>('wrapAtLayerBounds', wrapAtLayerBounds))
       ..add(DoubleProperty('curvature', curvature, defaultValue: 0))
+      ..add(DiagnosticsProperty<TextLayerEffect>('effect', effect))
       ..add(DiagnosticsProperty<bool>('uppercase', uppercase))
       ..add(DiagnosticsProperty<TextStyle>('textStyle', textStyle))
       ..add(IterableProperty<TextHighlight>('highlights', highlights))

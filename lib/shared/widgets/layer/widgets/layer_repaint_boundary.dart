@@ -27,6 +27,11 @@ typedef LayerTextStateRenderer =
       int? revealedLength,
     });
 
+/// Renders a text layer's untransformed content at [pixelRatio] with its
+/// `TextLayer.effect` at [frame], see `TextLayerEffect.frameAt`.
+typedef LayerEffectFrameRenderer =
+    Future<ui.Image> Function(double pixelRatio, int frame);
+
 /// Renders a paint layer's untransformed content at [pixelRatio] with its
 /// strokes drawn [drawnFraction] of the way, see
 /// `PaintLayer.drawnFractionAt`.
@@ -46,6 +51,10 @@ typedef LayerPaintStateRenderer =
 /// [renderContent] too, with no highlight active and the whole text shown,
 /// and [renderHighlight] and [renderTextState] draw the other states.
 ///
+/// So does a text layer with an animated `TextLayer.effect`: its capture
+/// shows the effect's still frame, and [renderEffectFrame] draws the frames
+/// of its loop.
+///
 /// A paint layer that draws itself shows as much of its drawing as the
 /// playback position is on, so its capture comes from [renderContent] with
 /// the whole drawing, and [renderPaintState] draws the partly drawn states.
@@ -57,6 +66,7 @@ class LayerRepaintBoundary extends RepaintBoundary {
     this.renderContent,
     this.renderHighlight,
     this.renderTextState,
+    this.renderEffectFrame,
     this.renderPaintState,
     this.captureOverflow = true,
   });
@@ -72,6 +82,11 @@ class LayerRepaintBoundary extends RepaintBoundary {
   /// Renders a text layer in any state its highlights and its text reveal
   /// can be in, or `null` when the layer has neither.
   final LayerTextStateRenderer? renderTextState;
+
+  /// Renders a text layer with its effect at one frame of its loop, or
+  /// `null` when the layer's effect does not play (see
+  /// `TextLayer.playsEffect`).
+  final LayerEffectFrameRenderer? renderEffectFrame;
 
   /// Renders a paint layer with its strokes partly drawn, or `null` when the
   /// layer does not draw itself (`LayerAnimationType.drawOn`).

@@ -1,5 +1,8 @@
 # Changelog
 
+## 14.34.0
+- **FEAT**(text-editor): Add `TextLayer.effect` (`TextLayerEffect`) and `TextEditorState.setEffect`, which change how the letters of a text look: a neon tube, a glow, a 3D block, an RGB split, an animated glitch or an animated shine, each with a color and a strength that scale with the text. An animated effect plays on the canvas along the playback position, counted from the layer's start, and `Layer.captureAllLayers` captures one image per frame of its loop into `ExportedLayer.effectFrames`, each shown for `ExportedLayer.effectFrameDuration`. On text with highlights or a text reveal it holds its still frame.
+
 ## 14.33.1
 - **FIX**(crop-rotate-editor): Completion callbacks, history updates and queued screenshots stop once the editor leaves the tree, and its loading dialog always closes.
 

@@ -425,6 +425,155 @@ void main() {
       });
     });
 
+    group('effect', () {
+      const effect = TextLayerEffect(
+        type: TextLayerEffectType.neon,
+        color: Color(0xFFFF00FF),
+        intensity: 0.25,
+      );
+
+      test('has none by default', () {
+        final textLayer = TextLayer(text: 'Sample Text');
+
+        expect(textLayer.effect, isNull);
+        expect(textLayer.playsEffect, isFalse);
+        expect(textLayer.toMap(), isNot(contains('effect')));
+      });
+
+      test('survives a map round trip', () {
+        final restored =
+            Layer.fromMap(
+                  TextLayer(text: 'Sample Text', effect: effect).toMap(),
+                )
+                as TextLayer;
+
+        expect(restored.effect, effect);
+      });
+
+      test('round-trips through minified keys', () {
+        final minifier = EditorKeyMinifier(enableMinify: true);
+        final layer = TextLayer(text: 'Sample Text', effect: effect);
+        final minified = {
+          for (final entry in layer.toMap().entries)
+            minifier.convertLayerKey(entry.key): entry.value,
+        };
+
+        final restored =
+            Layer.fromMap(minified, minifier: minifier) as TextLayer;
+
+        expect(restored.effect, effect);
+      });
+
+      test('fromMap drops an effect of a type it does not know', () {
+        final map = TextLayer(text: 'Sample Text').toMap()
+          ..['effect'] = {'type': 'sparkleStorm', 'intensity': 1};
+
+        final restored = Layer.fromMap(map) as TextLayer;
+
+        expect(restored.effect, isNull);
+      });
+
+      test('is kept by copyWith unless replaced', () {
+        final textLayer = TextLayer(text: 'Sample Text', effect: effect);
+        const other = TextLayerEffect(type: TextLayerEffectType.glitch);
+
+        expect(textLayer.copyWith(text: 'Other').effect, effect);
+        expect(textLayer.copyWith(effect: other).effect, other);
+      });
+
+      test('a later step that removes it does not import it again', () {
+        final reference = TextLayer(text: 'Sample Text', effect: effect);
+        final updated = reference.copyWith()..effect = null;
+
+        final restored = TextLayer.fromMap(reference, {
+          ...reference.toMap(),
+          ...updated.toMapFromReference(reference),
+        });
+
+        expect(restored.effect, isNull);
+      });
+
+      test('toMapFromReference omits an effect that did not change', () {
+        final reference = TextLayer(text: 'Sample Text', effect: effect);
+
+        final map = reference
+            .copyWith(text: 'Other')
+            .toMapFromReference(reference);
+
+        expect(map, isNot(contains('effect')));
+      });
+
+      group('playsEffect', () {
+        const glitch = TextLayerEffect(type: TextLayerEffectType.glitch);
+
+        test('is true for an animated effect', () {
+          expect(
+            TextLayer(text: 'Sample Text', effect: glitch).playsEffect,
+            isTrue,
+          );
+        });
+
+        test('is false for an effect that does not move', () {
+          expect(
+            TextLayer(text: 'Sample Text', effect: effect).playsEffect,
+            isFalse,
+          );
+        });
+
+        test('is false on text with highlights', () {
+          final layer = TextLayer(
+            text: 'Sample Text',
+            effect: glitch,
+            highlights: const [
+              TextHighlight(
+                start: 0,
+                end: 6,
+                startTime: Duration.zero,
+                endTime: Duration(seconds: 1),
+              ),
+            ],
+          );
+
+          expect(layer.playsEffect, isFalse);
+          expect(
+            layer.effectFrameAt(const Duration(milliseconds: 500)),
+            glitch.stillFrame,
+          );
+        });
+
+        test('is false on text that reveals itself', () {
+          final layer = TextLayer(
+            text: 'Sample Text',
+            effect: glitch,
+            animations: const [
+              LayerAnimation(
+                type: LayerAnimationType.typewriter,
+                phase: AnimationPhase.animateIn,
+                duration: Duration(seconds: 1),
+              ),
+            ],
+          );
+
+          expect(layer.playsEffect, isFalse);
+        });
+      });
+
+      test('effectFrameAt counts the loop from the start time', () {
+        const glitch = TextLayerEffect(type: TextLayerEffectType.glitch);
+        final layer = TextLayer(
+          text: 'Sample Text',
+          effect: glitch,
+          startTime: const Duration(seconds: 1),
+        );
+
+        expect(layer.effectFrameAt(const Duration(seconds: 1)), 0);
+        // 12 frames a second.
+        expect(layer.effectFrameAt(const Duration(milliseconds: 1500)), 6);
+        // The two-second loop starts over.
+        expect(layer.effectFrameAt(const Duration(milliseconds: 3500)), 6);
+      });
+    });
+
     group('highlights', () {
       const hello = TextHighlight(
         start: 0,

@@ -427,6 +427,8 @@ class InlineTextEditSession {
       outlineColor: outlineColor,
       gradient: gradient,
       curvature: curvature,
+      // The canvas edit changes the text, not its effect.
+      effect: live.effect,
       wrapAtLayerBounds: live.wrapAtLayerBounds,
       uppercase: uppercase,
       customSecondaryColor: _secondaryColor != null,
