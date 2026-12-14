@@ -311,7 +311,8 @@ mixin CropAreaHistory
 
   /// Adds the current transformation to the history.
   void addHistory({double? scaleRotation, double? angle}) {
-    if (!initialized) return;
+    // Keyboard and mouse-wheel animations can finish after removal.
+    if (!initialized || !mounted) return;
     cleanForwardChanges();
     history.add(
       TransformConfigs(

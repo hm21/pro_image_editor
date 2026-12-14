@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pro_image_editor/core/models/multi_threading/thread_capture_model.dart';
@@ -171,6 +172,8 @@ void main() {
       void Function(CompleteParameters)? onTransform,
       CropRotateEditorDone? onHostDone,
       VoidCallback? onUpdate,
+      VoidCallback? onScale,
+      ValueNotifier<bool>? visible,
       bool convertToUint8List = true,
       bool provideImageInfos = false,
       List<List<double>> filters = const [],
@@ -179,49 +182,59 @@ void main() {
     }) async {
       final key = GlobalKey<_StrictCropState>();
       var ready = false;
-      await tester.pumpWidget(
-        MaterialApp(
-          home: _CropEditor(
-            key: key,
-            editorImage: image,
-            initConfigs: CropRotateEditorInitConfigs(
-              theme: ThemeData.dark(),
-              appliedBlurFactor: 2,
-              appliedFilters: filters,
-              appliedTuneAdjustments: tuneAdjustments,
-              layers: layers,
-              convertToUint8List: convertToUint8List,
-              mainImageSize: convertToUint8List ? null : const Size(16, 16),
-              mainBodySize: convertToUint8List ? null : const Size(800, 600),
-              onDone: onHostDone,
-              enablePopWhenDone: false,
-              configs: ProImageEditorConfigs(
-                imageGeneration: const ImageGenerationConfigs(
-                  enableBackgroundGeneration: false,
-                  enableIsolateGeneration: false,
-                ),
-                cropRotateEditor: CropRotateEditorConfigs(
-                  enableProvideImageInfos: provideImageInfos,
-                  showLayers: false,
-                  animationDuration: Duration.zero,
-                  fadeInOutsideCropAreaAnimationDuration: Duration.zero,
-                ),
-              ),
-              callbacks: ProImageEditorCallbacks(
-                onCompleteWithParameters: onComplete,
-                onImageEditingComplete: onImageComplete,
-                onCloseEditor: (_) => onClose?.call(),
-                cropRotateEditorCallbacks: CropRotateEditorCallbacks(
-                  onUpdateUI: () {
-                    ready = true;
-                    onUpdate?.call();
-                  },
-                  onDone: onDone,
-                  onTransformUpdateEnd: onTransform,
-                ),
-              ),
+      final editorWidget = _CropEditor(
+        key: key,
+        editorImage: image,
+        initConfigs: CropRotateEditorInitConfigs(
+          theme: ThemeData.dark(),
+          appliedBlurFactor: 2,
+          appliedFilters: filters,
+          appliedTuneAdjustments: tuneAdjustments,
+          layers: layers,
+          convertToUint8List: convertToUint8List,
+          mainImageSize: convertToUint8List ? null : const Size(16, 16),
+          mainBodySize: convertToUint8List ? null : const Size(800, 600),
+          onDone: onHostDone,
+          enablePopWhenDone: false,
+          configs: ProImageEditorConfigs(
+            imageGeneration: const ImageGenerationConfigs(
+              enableBackgroundGeneration: false,
+              enableIsolateGeneration: false,
+            ),
+            cropRotateEditor: CropRotateEditorConfigs(
+              enableProvideImageInfos: provideImageInfos,
+              showLayers: false,
+              animationDuration: Duration.zero,
+              fadeInOutsideCropAreaAnimationDuration: Duration.zero,
             ),
           ),
+          callbacks: ProImageEditorCallbacks(
+            onCompleteWithParameters: onComplete,
+            onImageEditingComplete: onImageComplete,
+            onCloseEditor: (_) => onClose?.call(),
+            cropRotateEditorCallbacks: CropRotateEditorCallbacks(
+              onUpdateUI: () {
+                ready = true;
+                onUpdate?.call();
+              },
+              onDone: onDone,
+              onScale: onScale,
+              onTransformUpdateEnd: onTransform,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          // A host page keeps the navigator overlay alive after removal.
+          home: visible == null
+              ? editorWidget
+              : ValueListenableBuilder<bool>(
+                  valueListenable: visible,
+                  builder: (_, show, child) =>
+                      show ? child! : const SizedBox.shrink(),
+                  child: editorWidget,
+                ),
         ),
       );
       if (convertToUint8List) {
@@ -562,6 +575,94 @@ void main() {
         expect(recorder.backgroundCaptures, removal == 'none' ? 1 : 0);
         expect(recorder.capturesAfterDispose, 0);
       });
+    }
+
+    testWidgets('Done hides its loading dialog when the editor is removed '
+        'during image completion', (tester) async {
+      final image = _HeldImage(png);
+      final visible = ValueNotifier(true);
+      addTearDown(visible.dispose);
+      final callbackStarted = Completer<void>.sync();
+      final releaseCallback = Completer<void>.sync();
+      var completions = 0;
+      var closes = 0;
+      final editor = await pumpEditor(
+        tester,
+        image,
+        visible: visible,
+        onImageComplete: (_) {
+          callbackStarted.complete();
+          return releaseCallback.future;
+        },
+        onComplete: (_) async => completions++,
+        onClose: () => closes++,
+      );
+      final originalRecorder = editor.screenshotCtrl;
+      editor.screenshotCtrl = _SyntheticRecorder(png);
+      late Future<void> done;
+      await tester.runAsync(() async {
+        done = editor.done();
+        await callbackStarted.future;
+      });
+      await tester.pump();
+      expect(LoadingDialog.instance.hasActiveOverlay, isTrue);
+      visible.value = false;
+      await tester.pump();
+      expect(editor.mounted, isFalse);
+      await tester.runAsync(() async {
+        releaseCallback.complete();
+        await done;
+        await originalRecorder.destroy();
+      });
+      expect(LoadingDialog.instance.hasActiveOverlay, isFalse);
+      await tester.pumpAndSettle();
+      expect((completions, closes), (0, 0));
+    });
+
+    testWidgets('addHistory is ignored after removal', (tester) async {
+      var updates = 0;
+      final editor = await pumpEditor(
+        tester,
+        _HeldImage(png),
+        onTransform: (_) => updates++,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(editor.mounted, isFalse);
+      editor.addHistory();
+      expect(editor.history, hasLength(1));
+      expect(updates, 0);
+    });
+
+    for (final removeBeforeDebounce in [false, true]) {
+      testWidgets(
+        removeBeforeDebounce
+            ? 'mouse-wheel zoom adds no history after removal'
+            : 'mouse-wheel zoom adds history while mounted',
+        (tester) async {
+          var scales = 0;
+          final editor = await pumpEditor(
+            tester,
+            _HeldImage(png),
+            onScale: () => scales++,
+          );
+          await tester.sendEventToBinding(
+            PointerScrollEvent(
+              position: tester.getCenter(find.byType(_CropEditor)),
+              scrollDelta: const Offset(0, -50),
+            ),
+          );
+          if (removeBeforeDebounce) {
+            await tester.pumpWidget(const SizedBox.shrink());
+            expect(editor.mounted, isFalse);
+          }
+          await tester.pump(const Duration(milliseconds: 400));
+          expect((
+            editor.history.length,
+            scales,
+          ), removeBeforeDebounce ? (1, 0) : (2, 1));
+          await tester.pumpWidget(const SizedBox.shrink());
+        },
+      );
     }
   });
 }

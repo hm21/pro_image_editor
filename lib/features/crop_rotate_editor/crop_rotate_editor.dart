@@ -678,6 +678,7 @@ class CropRotateEditorState extends State<CropRotateEditor>
   void dispose() {
     _onScaleEndDebounce.dispose();
     _onScaleAllowUpdateDebounce.dispose();
+    _scrollHistoryDebounce.dispose();
     _bottomBarScrollCtrl.dispose();
     rotateCtrl.dispose();
     scaleCtrl.dispose();
@@ -1025,62 +1026,62 @@ class CropRotateEditorState extends State<CropRotateEditor>
         message: i18n.doneLoadingMsg,
       );
 
-      if (imageInfos == null) {
-        await setImageInfos(activeHistory: activeHistory);
-      }
-
-      if (!mounted) {
-        LoadingDialog.instance.hide();
-        return;
-      }
-      Uint8List? bytes;
-      int retry = 0;
-      do {
-        if (retry > 0) {
-          debugPrint('Generation failed! Retry $retry');
-
-          /// Cooldown for the case the image generation failed
-          await Future.delayed(const Duration(milliseconds: 500));
-          if (!mounted) return;
+      try {
+        if (imageInfos == null) {
+          await setImageInfos(activeHistory: activeHistory);
         }
-        bytes = await screenshotCtrl.captureFinalScreenshot(
-          imageInfos: imageInfos!,
-          context: context,
-          widget: _screenshotWidget(transformC),
-          targetSize: _rotated90deg
-              ? imageInfos!.renderedSize.flipped
-              : imageInfos!.renderedSize,
-          backgroundScreenshot:
-              screenshotHistoryPosition >= screenshotHistory.length
-              ? null
-              : screenshotHistory[screenshotHistoryPosition],
-        );
-        retry++;
-      } while (bytes == null && retry < 7 && mounted);
 
-      if (bytes == null) {
-        debugPrint('Failed to capture the final image.');
-      }
+        if (!mounted) return;
 
-      if (!mounted) return;
+        Uint8List? bytes;
+        int retry = 0;
+        do {
+          if (retry > 0) {
+            debugPrint('Generation failed! Retry $retry');
 
-      var imageBytes = bytes ?? Uint8List.fromList([]);
+            /// Cooldown for the case the image generation failed
+            await Future.delayed(const Duration(milliseconds: 500));
+            if (!mounted) return;
+          }
+          bytes = await screenshotCtrl.captureFinalScreenshot(
+            imageInfos: imageInfos!,
+            context: context,
+            widget: _screenshotWidget(transformC),
+            targetSize: _rotated90deg
+                ? imageInfos!.renderedSize.flipped
+                : imageInfos!.renderedSize,
+            backgroundScreenshot:
+                screenshotHistoryPosition >= screenshotHistory.length
+                ? null
+                : screenshotHistory[screenshotHistoryPosition],
+          );
+          retry++;
+        } while (bytes == null && retry < 7 && mounted);
 
-      await initConfigs.callbacks.onImageEditingComplete?.call(imageBytes);
+        if (bytes == null) {
+          debugPrint('Failed to capture the final image.');
+        }
 
-      if (!mounted) return;
+        if (!mounted) return;
 
-      /// Return complete parameters if requested
-      if (initConfigs.callbacks.onCompleteWithParameters != null) {
-        final completeParams = await getCompleteParameters(
-          imageBytes: imageBytes,
-        );
-        if (mounted) {
+        var imageBytes = bytes ?? Uint8List.fromList([]);
+
+        await initConfigs.callbacks.onImageEditingComplete?.call(imageBytes);
+
+        if (!mounted) return;
+
+        /// Return complete parameters if requested
+        if (initConfigs.callbacks.onCompleteWithParameters != null) {
+          final completeParams = await getCompleteParameters(
+            imageBytes: imageBytes,
+          );
+          if (!mounted) return;
           await callbacks.onCompleteWithParameters?.call(completeParams);
         }
+      } finally {
+        // Hide the dialog on every exit, also after the editor was removed.
+        LoadingDialog.instance.hide();
       }
-
-      LoadingDialog.instance.hide();
 
       if (!mounted) return;
 

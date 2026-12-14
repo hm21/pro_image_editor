@@ -1,7 +1,7 @@
 # Changelog
 
-## Unreleased
-- **FIX**(crop-rotate-editor): Capture completion settings before asynchronous image reads and stop completion and transformation-update callbacks and queued background screenshots when the editor has been removed.
+## 14.33.1
+- **FIX**(crop-rotate-editor): Completion callbacks, history updates and queued screenshots stop once the editor leaves the tree, and its loading dialog always closes.
 
 ## 14.33.0
 - **FEAT**(emoji-editor): Add the `package:pro_image_editor/emoji_picker.dart` library, which exports the emoji picker with its configs and default emoji set, `ProEmojiPickerView` and `EmojiStateManager`, for an app that shows the emoji editor's picker outside the editor. `pro_image_editor.dart` still exports only the emoji types its configs use.
