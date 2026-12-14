@@ -138,9 +138,9 @@ class TextLayerEffect {
   /// [TextLayerEffectType.glitch].
   static const Color splitCyan = Color(0xFF00E5FF);
 
-  /// The direction the glitch's color split points, for a text that is
-  /// otherwise still, and the direction of the shine's band, clockwise from
-  /// left to right, in radians.
+  /// The direction the shine's band sweeps in across a text without a
+  /// gradient, clockwise from left to right, in radians. Across a gradient
+  /// it follows the gradient's own direction.
   static const double shineAngle = 0.3;
 
   /// Frames of the glitch that burst, with how hard: the split jumps and
@@ -252,12 +252,13 @@ class TextLayerEffect {
         final offset = fontSize * lerp(0.025, 0.09);
         return _split(offset, 0);
       case TextLayerEffectType.glitch:
-        final burst = _glitchBursts[frame % frameCount];
+        final step = frame % frameCount;
+        final burst = _glitchBursts[step];
         if (burst == null) return _split(fontSize * lerp(0.012, 0.03), 0);
         final offset = fontSize * lerp(0.03, 0.09) * (0.6 + 0.4 * burst);
         // The two copies jump apart by different amounts, at times crossed.
-        final jitter = _noise(frame, 1) * 2 - 1;
-        final crossed = _noise(frame, 2) < 0.3;
+        final jitter = _noise(step, 1) * 2 - 1;
+        final crossed = _noise(step, 2) < 0.3;
         return _split(offset * (crossed ? -1 : 1), offset * 0.4 * jitter);
       case TextLayerEffectType.shine:
         return const [];
@@ -277,14 +278,15 @@ class TextLayerEffect {
   /// The bands cover the whole height of the drawn text without gaps.
   List<TextLayerEffectSlice> slicesAt(double fontSize, int frame) {
     if (type != TextLayerEffectType.glitch) return const [];
-    final burst = _glitchBursts[frame % frameCount];
+    final step = frame % frameCount;
+    final burst = _glitchBursts[step];
     if (burst == null) return const [];
     final k = intensity.clamp(0.0, 1.0);
     final maxShift = fontSize * (0.06 + 0.16 * k) * burst;
 
-    final count = 3 + (_noise(frame, 3) * 3).floor();
+    final count = 3 + (_noise(step, 3) * 3).floor();
     final cuts = <double>[
-      for (var i = 0; i < count - 1; i++) 0.1 + _noise(frame, 10 + i) * 0.8,
+      for (var i = 0; i < count - 1; i++) 0.1 + _noise(step, 10 + i) * 0.8,
     ]..sort();
     final edges = [0.0, ...cuts, 1.0];
     return [
@@ -294,9 +296,9 @@ class TextLayerEffect {
             top: edges[i],
             bottom: edges[i + 1],
             // About a third of the bands stay in place.
-            dx: _noise(frame, 20 + i) < 0.35
+            dx: _noise(step, 20 + i) < 0.35
                 ? 0
-                : maxShift * (_noise(frame, 30 + i) * 2 - 1),
+                : maxShift * (_noise(step, 30 + i) * 2 - 1),
           ),
     ];
   }
@@ -306,14 +308,24 @@ class TextLayerEffect {
   /// `Offset.zero` for an effect that only draws its [shadowsAt], whose room
   /// the text reserves for every shadow anyway.
   ///
+  /// The bands of [slicesAt] slide the text's own [shadows] along with the
+  /// glyphs, so their reach is counted as well.
+  ///
   /// The text reserves at least this much room on each side, on top of its
   /// outline, so every frame of the loop has the same size.
-  Offset reachFor(double fontSize) {
+  Offset reachFor(double fontSize, {List<Shadow> shadows = const []}) {
     if (type != TextLayerEffectType.glitch) return Offset.zero;
     final k = intensity.clamp(0.0, 1.0);
-    final split = fontSize * (0.03 + 0.06 * k) * 1.4;
+    var cast = fontSize * (0.03 + 0.06 * k) * 1.4;
+    for (final shadow in shadows) {
+      // A gaussian blur fades out within three sigma.
+      final blur = shadow.blurRadius > 0
+          ? Shadow.convertRadiusToSigma(shadow.blurRadius) * 3
+          : 0.0;
+      cast = math.max(cast, shadow.offset.dx.abs() + blur);
+    }
     final shift = fontSize * (0.06 + 0.16 * k);
-    return Offset((split + shift).ceilToDouble(), 0);
+    return Offset((cast + shift).ceilToDouble(), 0);
   }
 
   /// The gradient that fills the glyphs at [frame], given the [gradient] they

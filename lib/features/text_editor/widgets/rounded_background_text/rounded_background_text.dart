@@ -1134,6 +1134,20 @@ class RoundedBackgroundText extends StatelessWidget {
       ..add(IntProperty('visibleLength', visibleLength, defaultValue: null))
       ..add(DoubleProperty('curvature', curvature, defaultValue: 0))
       ..add(
+        IterableProperty<TextLayerEffectSlice>(
+          'effectSlices',
+          effectSlices,
+          ifEmpty: 'whole',
+        ),
+      )
+      ..add(
+        DiagnosticsProperty<Offset>(
+          'effectReach',
+          effectReach,
+          defaultValue: Offset.zero,
+        ),
+      )
+      ..add(
         DiagnosticsProperty<TextGradient>(
           'gradient',
           gradient,

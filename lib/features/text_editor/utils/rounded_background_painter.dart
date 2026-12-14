@@ -592,20 +592,19 @@ class RoundedBackgroundTextPainter extends CustomPainter {
       _paintContent(canvas, size);
       return;
     }
-    // A band reaches past the sides by as much as anything can be shifted.
-    final reach = slices.fold(
-      0.0,
-      (reach, slice) => max(reach, slice.dx.abs()),
-    );
+    // A band is cut only where it meets the next one. The outer bands reach
+    // on past the bounds, so whatever paints there, such as the lines a box
+    // shows past itself, still shows; and nothing is cut at the sides.
+    const unbounded = Rect.largest;
     for (final slice in slices) {
       canvas
         ..save()
         ..clipRect(
           Rect.fromLTRB(
-            -reach,
-            slice.top * size.height,
-            size.width + reach,
-            slice.bottom * size.height,
+            unbounded.left,
+            slice.top <= 0 ? unbounded.top : slice.top * size.height,
+            unbounded.right,
+            slice.bottom >= 1 ? unbounded.bottom : slice.bottom * size.height,
           ),
         )
         ..translate(slice.dx, 0);

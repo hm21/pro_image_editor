@@ -226,6 +226,9 @@ class LayerWidgetTextItem extends StatefulWidget {
     // it grows with the text.
     final effect = layer.effect;
     final renderedFontSize = style.fontSize!;
+    // The shadows the text casts on its own, which a glitch slides sideways
+    // along with the glyphs.
+    final ownShadows = finalStyle.shadows ?? const <Shadow>[];
     if (effect != null) {
       final effectShadows = effect.shadowsAt(
         renderedFontSize,
@@ -267,7 +270,9 @@ class LayerWidgetTextItem extends StatefulWidget {
       reserveEffectSpace: true,
       visibleLength: revealedLength,
       effectSlices: effect?.slicesAt(renderedFontSize, effectFrame) ?? const [],
-      effectReach: effect?.reachFor(renderedFontSize) ?? Offset.zero,
+      effectReach:
+          effect?.reachFor(renderedFontSize, shadows: ownShadows) ??
+          Offset.zero,
     );
   }
 

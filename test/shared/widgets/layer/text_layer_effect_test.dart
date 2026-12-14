@@ -125,6 +125,71 @@ void main() {
         expect(tester.getSize(find.byType(RoundedBackgroundText)), calmSize);
       });
 
+      testWidgets('cuts the bands of a glitch only where they meet', (
+        tester,
+      ) async {
+        await pumpLayer(
+          tester,
+          buildLayer(effect: glitch),
+          playTimeNotifier: playTime,
+        );
+        playTime.value = timeOf(glitch, burstFrame);
+        await tester.pump();
+
+        final bands = painter(tester);
+        final size = tester.getSize(find.byType(RoundedBackgroundText));
+        final canvas = TestRecordingCanvas();
+        bands.paint(canvas, size);
+        final clips = [
+          for (final call in canvas.invocations)
+            if (call.invocation.memberName == #clipRect)
+              call.invocation.positionalArguments.first as Rect,
+        ];
+
+        expect(clips, hasLength(bands.slices.length));
+        // What paints past the bounds, such as the lines a box shows past
+        // itself, stays in the outer bands.
+        expect(clips.first.top, lessThan(-size.height));
+        expect(clips.last.bottom, greaterThan(size.height * 2));
+        for (var i = 0; i < clips.length; i++) {
+          expect(clips[i].left, lessThan(-size.width));
+          expect(clips[i].right, greaterThan(size.width * 2));
+          if (i > 0) {
+            expect(clips[i].top, bands.slices[i].top * size.height);
+          }
+        }
+      });
+
+      testWidgets('leaves room for its own shadows the bands slide along', (
+        tester,
+      ) async {
+        await pumpLayer(
+          tester,
+          TextLayer(
+            text: 'Glitch',
+            textStyle: const TextStyle(
+              shadows: [Shadow(offset: Offset(30, 0))],
+            ),
+            effect: glitch,
+          ),
+        );
+
+        final rendered = text(tester);
+        final fontSize = rendered.text.style!.fontSize!;
+        // The text's own shadow comes before the ones the effect adds.
+        final ownShadow = rendered.text.style!.shadows!.first;
+        var shift = 0.0;
+        for (var frame = 0; frame < glitch.frameCount; frame++) {
+          for (final slice in glitch.slicesAt(fontSize, frame)) {
+            if (slice.dx.abs() > shift) shift = slice.dx.abs();
+          }
+        }
+        expect(
+          rendered.effectReach.dx,
+          greaterThanOrEqualTo(ownShadow.offset.dx + shift),
+        );
+      });
+
       testWidgets('sweeps the band of a shine and lets it rest', (
         tester,
       ) async {

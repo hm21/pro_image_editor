@@ -143,6 +143,17 @@ void main() {
       test('is empty for every effect but the glitch', () {
         expect(shine.slicesAt(40, 3), isEmpty);
       });
+
+      test('repeats with the loop', () {
+        for (var frame = 0; frame < glitch.frameCount; frame++) {
+          final next = frame + glitch.frameCount;
+          expect(glitch.slicesAt(40, next), glitch.slicesAt(40, frame));
+          expect(
+            glitch.shadowsAt(40, frame: next),
+            glitch.shadowsAt(40, frame: frame),
+          );
+        }
+      });
     });
 
     group('reachFor', () {
@@ -167,6 +178,24 @@ void main() {
             }
           }
         }
+      });
+
+      test('covers the text\'s own shadows the bands slide along', () {
+        const hard = Shadow(offset: Offset(12, 4));
+        const soft = Shadow(offset: Offset(-2, 0), blurRadius: 6);
+        final blur = Shadow.convertRadiusToSigma(soft.blurRadius) * 3;
+        final reach = glitch.reachFor(40, shadows: const [hard, soft]);
+        for (var frame = 0; frame < glitch.frameCount; frame++) {
+          for (final slice in glitch.slicesAt(40, frame)) {
+            expect(12 + slice.dx.abs(), lessThanOrEqualTo(reach.dx));
+            expect(2 + blur + slice.dx.abs(), lessThanOrEqualTo(reach.dx));
+          }
+        }
+        expect(
+          reach.dx,
+          greaterThan(glitch.reachFor(40).dx),
+          reason: 'the hard shadow reaches past the color split',
+        );
       });
 
       test('is zero for an effect drawn by its shadows alone', () {
