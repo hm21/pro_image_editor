@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '/core/models/layers/text_layer_effect.dart';
 import '../models/line_metrics_model.dart';
 import 'scaled_text_lines.dart';
 import 'text_curve.dart';
@@ -42,6 +43,7 @@ class RoundedBackgroundTextPainter extends CustomPainter {
     this.curve,
     this.curvedText = const {},
     this.curvedBounds,
+    this.slices = const [],
   });
 
   /// Callback function triggered with the result of a hit test on the text
@@ -579,8 +581,39 @@ class RoundedBackgroundTextPainter extends CustomPainter {
     path.close();
   }
 
+  /// Horizontal bands of everything this paints, drawn shifted sideways,
+  /// such as by a glitch; empty to paint it whole. See
+  /// `RoundedBackgroundText.effectSlices`.
+  final List<TextLayerEffectSlice> slices;
+
   @override
   void paint(Canvas canvas, Size size) {
+    if (slices.isEmpty) {
+      _paintContent(canvas, size);
+      return;
+    }
+    // A band is cut only where it meets the next one. The outer bands reach
+    // on past the bounds, so whatever paints there, such as the lines a box
+    // shows past itself, still shows; and nothing is cut at the sides.
+    const unbounded = Rect.largest;
+    for (final slice in slices) {
+      canvas
+        ..save()
+        ..clipRect(
+          Rect.fromLTRB(
+            unbounded.left,
+            slice.top <= 0 ? unbounded.top : slice.top * size.height,
+            unbounded.right,
+            slice.bottom >= 1 ? unbounded.bottom : slice.bottom * size.height,
+          ),
+        )
+        ..translate(slice.dx, 0);
+      _paintContent(canvas, size);
+      canvas.restore();
+    }
+  }
+
+  void _paintContent(Canvas canvas, Size size) {
     final painter = Paint()..color = backgroundColor;
 
     if (boxSize case final boxSize?) {
@@ -693,7 +726,8 @@ class RoundedBackgroundTextPainter extends CustomPainter {
         !mapEquals(oldDelegate.scaledText, scaledText) ||
         oldDelegate.curve != curve ||
         oldDelegate.curvedBounds != curvedBounds ||
-        !mapEquals(oldDelegate.curvedText, curvedText);
+        !mapEquals(oldDelegate.curvedText, curvedText) ||
+        !listEquals(oldDelegate.slices, slices);
 
     if (changed) _cachedPath = null; // invalidate cache
 
@@ -725,7 +759,8 @@ class RoundedBackgroundTextPainter extends CustomPainter {
         mapEquals(other.scaledText, scaledText) &&
         other.curve == curve &&
         other.curvedBounds == curvedBounds &&
-        mapEquals(other.curvedText, curvedText);
+        mapEquals(other.curvedText, curvedText) &&
+        listEquals(other.slices, slices);
   }
 
   @override
@@ -750,6 +785,7 @@ class RoundedBackgroundTextPainter extends CustomPainter {
         Object.hashAllUnordered(scaledText.values) ^
         curve.hashCode ^
         curvedBounds.hashCode ^
-        Object.hashAllUnordered(curvedText.values);
+        Object.hashAllUnordered(curvedText.values) ^
+        Object.hashAll(slices);
   }
 }

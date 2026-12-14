@@ -18,6 +18,7 @@ class ExportedLayer {
     this.revealBytes = const {},
     this.drawOnBytes = const {},
     this.drawOnFrameRate = 30,
+    this.effectFrames = const [],
   }) : boxSize = boxSize ?? logicalSize;
 
   /// The source layer that was exported.
@@ -80,6 +81,24 @@ class ExportedLayer {
   /// `ImageGenerationConfigs.drawOnFrameRate`: while the drawing draws
   /// itself, [frames] holds one image per frame of a video at this rate.
   final int drawOnFrameRate;
+
+  /// Encoded images of a [TextLayer] whose animated effect plays (see
+  /// [TextLayer.playsEffect]), one per frame of the effect's loop, in order.
+  /// Every image has the size of [bytes], which shows the effect's
+  /// `TextLayerEffect.stillFrame`.
+  ///
+  /// Empty for any other layer. [frames] does not include them: a renderer
+  /// plays them in place of [frames], in a loop that starts at the layer's
+  /// [Layer.startTime], each image showing for [effectFrameDuration].
+  final List<Uint8List> effectFrames;
+
+  /// How long each image of [effectFrames] shows, or [Duration.zero] when
+  /// there are none.
+  Duration get effectFrameDuration {
+    final layer = this.layer;
+    if (effectFrames.isEmpty || layer is! TextLayer) return Duration.zero;
+    return layer.effect?.frameDuration ?? Duration.zero;
+  }
 
   /// The images to show over the layer's time range, in order and without
   /// gaps: an image from [revealBytes] while the text is partly revealed,

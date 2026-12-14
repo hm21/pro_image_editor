@@ -133,6 +133,20 @@ class TextEditorState extends State<TextEditor>
     setState(() => _curvature = TextLayer.clampCurvature(curvature));
   }
 
+  /// The look drawn on the glyphs, or `null` for none. See
+  /// [TextLayer.effect].
+  ///
+  /// The text field shows it as the layer draws it, an animated one playing
+  /// in a loop, apart from the bands a glitch slides sideways, which only the
+  /// finished layer draws.
+  TextLayerEffect? get effect => _effect;
+  late TextLayerEffect? _effect = widget.layer?.effect;
+
+  /// Draws [effect] on the glyphs, or none when it is `null`.
+  void setEffect(TextLayerEffect? effect) {
+    setState(() => _effect = effect);
+  }
+
   /// Whether the text goes into a fixed box (see [TextLayer.box]) when
   /// editing is done.
   bool get boxEnabled => _boxEnabled;
@@ -454,6 +468,7 @@ class TextEditorState extends State<TextEditor>
         gradient: _gradient,
         wrapAtLayerBounds: _wrapAtLayerBounds,
         curvature: _curvature,
+        effect: _effect,
         uppercase: uppercase,
         customSecondaryColor: _secondaryColor != null,
         maxTextWidth: maxTextWidth,
@@ -663,6 +678,7 @@ class TextEditorState extends State<TextEditor>
       outlineColor: _outlineColor,
       gradient: _gradient,
       curvature: _curvature,
+      effect: _effect,
     );
   }
 
@@ -692,6 +708,7 @@ class TextEditorState extends State<TextEditor>
       ..add(ColorProperty('outlineColor', _outlineColor))
       ..add(DiagnosticsProperty<TextGradient>('gradient', _gradient))
       ..add(DoubleProperty('curvature', _curvature, defaultValue: 0))
+      ..add(DiagnosticsProperty<TextLayerEffect>('effect', _effect))
       ..add(ColorProperty('primaryColor', primaryColor))
       ..add(ColorProperty('secondaryColor', secondaryColor))
       ..add(DiagnosticsProperty<Size>('editorBodySize', editorBodySize));

@@ -48,6 +48,7 @@ export 'text_gradient.dart';
 export 'text_highlight.dart';
 export 'text_layer.dart';
 export 'text_layer_box.dart';
+export 'text_layer_effect.dart';
 export 'widget_layer.dart';
 
 /// Represents a layer with common properties for widgets.
@@ -765,6 +766,8 @@ class Layer {
   /// A [TextLayer] with [TextLayer.highlights] or a text reveal is captured
   /// with no highlight active and its whole text shown, whatever the playback
   /// position shows; [captureAllLayers] captures the other states as well.
+  /// One with an animated [TextLayer.effect] is captured with the effect at
+  /// its `TextLayerEffect.stillFrame`.
   ///
   /// Returns `null` if the layer is not currently mounted.
   Future<Uint8List?> captureAsPng({
@@ -789,7 +792,7 @@ class Layer {
   /// of [TextLayer.highlights] at [highlightIndex] active and only the first
   /// [revealedLength] UTF-16 code units of its text drawn, when either is
   /// given, or a [PaintLayer] with its strokes drawn [drawnFraction] of the
-  /// way.
+  /// way, or a [TextLayer] with its effect at [effectFrame].
   ///
   /// Returns `null` when the layer is not mounted, or when a text or paint
   /// state is given for a layer that has none to render.
@@ -803,6 +806,7 @@ class Layer {
     int? highlightIndex,
     int? revealedLength,
     double? drawnFraction,
+    int? effectFrame,
   }) async {
     final context = repaintBoundaryKey.currentContext;
     if (context == null) return null;
@@ -840,6 +844,10 @@ class Layer {
       final renderPaintState = boundary?.renderPaintState;
       if (renderPaintState == null) return null;
       rawImage = await renderPaintState(effectivePixelRatio, drawnFraction);
+    } else if (effectFrame != null) {
+      final renderEffectFrame = boundary?.renderEffectFrame;
+      if (renderEffectFrame == null) return null;
+      rawImage = await renderEffectFrame(effectivePixelRatio, effectFrame);
     } else if (highlightIndex != null || revealedLength != null) {
       final renderTextState = boundary?.renderTextState;
       if (renderTextState == null) return null;
@@ -991,7 +999,9 @@ class Layer {
   /// [PaintLayer] that draws itself is captured once per frame at
   /// [drawOnFrameRate] while it draws, into [ExportedLayer.drawOnBytes].
   /// [ExportedLayer.frames] lays those images out along the layer's time
-  /// range.
+  /// range. A [TextLayer] whose effect plays ([TextLayer.playsEffect]) is
+  /// captured once per frame of the effect's loop, into
+  /// [ExportedLayer.effectFrames].
   ///
   /// [capturePixelRatio] decides the pixel ratio of each layer, see
   /// [captureAsPng]. It changes only the resolution of the images:
@@ -1126,11 +1136,53 @@ class Layer {
                 )
               : const {},
           drawOnFrameRate: drawOnFrameRate,
+          effectFrames: layer is TextLayer && layer.playsEffect
+              ? await layer._captureEffectFrames(
+                  pixelRatio: pixelRatio,
+                  basePixelRatio: basePixelRatio,
+                  applyTransforms: applyTransforms,
+                  format: format,
+                  recorder: recorder,
+                  capturePixelRatio: capturePixelRatio,
+                )
+              : const [],
         ),
       );
     }
 
     return exported;
+  }
+
+  /// Captures this text layer once per frame of its effect's loop, in order.
+  /// Empty for any other layer, or when a frame cannot be captured.
+  Future<List<Uint8List>> _captureEffectFrames({
+    required double? pixelRatio,
+    required double? basePixelRatio,
+    required bool applyTransforms,
+    required ui.ImageByteFormat format,
+    required ContentRecorderController? recorder,
+    required LayerCapturePixelRatio? capturePixelRatio,
+  }) async {
+    final layer = this;
+    final effect = layer is TextLayer ? layer.effect : null;
+    if (effect == null) return const [];
+
+    final captured = <Uint8List>[];
+    for (var frame = 0; frame < effect.frameCount; frame++) {
+      final bytes = await _capture(
+        pixelRatio: pixelRatio,
+        basePixelRatio: basePixelRatio,
+        applyTransforms: applyTransforms,
+        format: format,
+        recorder: recorder,
+        capturePixelRatio: capturePixelRatio,
+        effectFrame: frame,
+      );
+      // A loop with a frame missing would play out of step.
+      if (bytes == null) return const [];
+      captured.add(bytes);
+    }
+    return captured;
   }
 
   /// Captures this paint layer once per fraction its drawing is partly drawn

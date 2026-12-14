@@ -1,3 +1,4 @@
+import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '/core/models/editor_callbacks/text_editor_callbacks.dart';
@@ -28,6 +29,7 @@ class TextEditorInput extends StatefulWidget {
   /// - [outlineColor]: The color of the outline.
   /// - [gradient]: The color gradient that fills the glyphs, if any.
   /// - [curvature]: How far the text bends into an arc.
+  /// - [effect]: The look drawn on the glyphs, if any.
   const TextEditorInput({
     super.key,
     required this.callbacks,
@@ -49,6 +51,7 @@ class TextEditorInput extends StatefulWidget {
     this.outlineColor = const Color(0xFF000000),
     this.gradient,
     this.curvature = 0,
+    this.effect,
   });
 
   /// Optional callbacks for text editor interactions.
@@ -112,11 +115,58 @@ class TextEditorInput extends StatefulWidget {
   /// [focusNode]. See [TextLayer.curvature].
   final double curvature;
 
+  /// The look drawn on the glyphs, or `null` for none. See
+  /// [TextLayer.effect]. An animated one plays in a loop.
+  final TextLayerEffect? effect;
+
   @override
   State<TextEditorInput> createState() => _TextEditorInputState();
 }
 
-class _TextEditorInputState extends State<TextEditorInput> {
+class _TextEditorInputState extends State<TextEditorInput>
+    with SingleTickerProviderStateMixin {
+  /// Plays an animated [TextEditorInput.effect] in a loop.
+  late final Ticker _effectTicker = createTicker(_onEffectTick);
+
+  /// The frame of [TextEditorInput.effect] the field shows.
+  int _effectFrame = 0;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncEffectTicker();
+  }
+
+  @override
+  void didUpdateWidget(covariant TextEditorInput oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.effect != widget.effect) _syncEffectTicker();
+  }
+
+  @override
+  void dispose() {
+    _effectTicker.dispose();
+    super.dispose();
+  }
+
+  /// Plays an animated effect, unless motion is reduced, when the field
+  /// holds the effect's still frame, as it does for one that does not move.
+  void _syncEffectTicker() {
+    final effect = widget.effect;
+    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    if (effect != null && effect.isAnimated && !reduceMotion) {
+      if (!_effectTicker.isActive) _effectTicker.start();
+      return;
+    }
+    if (_effectTicker.isActive) _effectTicker.stop();
+    _effectFrame = effect?.stillFrame ?? 0;
+  }
+
+  void _onEffectTick(Duration elapsed) {
+    final frame = widget.effect?.frameAt(elapsed) ?? 0;
+    if (frame != _effectFrame) setState(() => _effectFrame = frame);
+  }
+
   /// The selected style with its shadows and its letter and word spacing
   /// grown with the font size, as the finished layer grows them (see
   /// `LayerWidgetTextItem`).
@@ -196,6 +246,11 @@ class _TextEditorInputState extends State<TextEditorInput> {
 
   Widget _buildInputField() {
     final layerStyle = _layerStyle;
+    final effect = widget.effect;
+    final shadows = widget.configs.style.inputShadows ?? layerStyle.shadows;
+    final effectShadows =
+        effect?.shadowsAt(widget.textFontSize, frame: _effectFrame) ??
+        const <Shadow>[];
     return Transform.scale(
       scale: widget.scaleFactor,
       child: Hero(
@@ -244,12 +299,20 @@ class _TextEditorInputState extends State<TextEditorInput> {
               letterSpacing:
                   layerStyle.letterSpacing ??
                   widget.configs.style.inputLetterSpacing,
-              shadows: widget.configs.style.inputShadows ?? layerStyle.shadows,
+              shadows: effectShadows.isEmpty
+                  ? shadows
+                  : [...?shadows, ...effectShadows],
               decoration: layerStyle.decoration ?? TextDecoration.none,
             ),
             outlineWidth: widget.outlineWidth,
             outlineColor: widget.outlineColor,
-            gradient: widget.gradient,
+            gradient: effect == null
+                ? widget.gradient
+                : effect.gradientAt(
+                    _effectFrame,
+                    textColor: widget.textColor,
+                    gradient: widget.gradient,
+                  ),
             curvature: widget.curvature,
 
             /// If we edit an layer we focus to the textfield after the

@@ -67,6 +67,7 @@ const Map<String, String> kMinifiedLayerKeys = {
   'gradient': 'gr',
   'wrapAtLayerBounds': 'wb',
   'curvature': 'cv',
+  'effect': 'ef',
   'uppercase': 'uc',
   'startTime': 'st',
   'endTime': 'et',

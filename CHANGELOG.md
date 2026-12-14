@@ -1,5 +1,8 @@
 # Changelog
 
+## 14.34.0
+- **FEAT**(text-editor): Add `TextLayer.effect` (`TextLayerEffect`) and `TextEditorState.setEffect` for neon, glow, 3D block, RGB split and animated glitch or shine text; `Layer.captureAllLayers` captures the loop of an animated effect into `ExportedLayer.effectFrames`.
+
 ## 14.33.1
 - **FIX**(crop-rotate-editor): Completion callbacks, history updates and queued screenshots stop once the editor leaves the tree, and its loading dialog always closes.
 
