@@ -34,9 +34,9 @@ class _CropEditor extends StatefulWidget implements CropRotateEditor {
   State<CropRotateEditor> createState() => _SlowImageInfosCropState();
 }
 
-/// Holds back the image infos that `initState` reads, as a slow decode
-/// does, so only the editor's own decode after the first resize sizes the
-/// image.
+/// Holds back the image infos that `initState` decodes with
+/// `convertToUint8List`, as a slow decode does, so only the editor's own
+/// decode after the first resize sizes the image.
 class _SlowImageInfosCropState extends CropRotateEditorState {
   final _heldImageInfos = Completer<void>();
 
@@ -82,6 +82,7 @@ void main() {
             editorImage: EditorImage(byteArray: png),
             initConfigs: CropRotateEditorInitConfigs(
               theme: ThemeData.dark(),
+              convertToUint8List: true,
               enableFakeHero: false,
               configs: const ProImageEditorConfigs(
                 imageGeneration: ImageGenerationConfigs(

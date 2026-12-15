@@ -1,7 +1,7 @@
 # Changelog
 
 ## 14.34.1
-- **FIX**(crop-rotate-editor): After the image is decoded, the crop is fitted only once a frame has laid the image out at its decoded size. Before, a slow first decode could leave an empty crop and an infinite zoom.
+- **FIX**(crop-rotate-editor): A slow image decode no longer leaves an empty crop and an infinite zoom.
 
 ## 14.34.0
 - **FEAT**(text-editor): Add `TextLayer.effect` (`TextLayerEffect`) and `TextEditorState.setEffect` for neon, glow, 3D block, RGB split and animated glitch or shine text; `Layer.captureAllLayers` captures the loop of an animated effect into `ExportedLayer.effectFrames`.
