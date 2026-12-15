@@ -831,11 +831,20 @@ class CropRotateEditorState extends State<CropRotateEditor>
     _updateAllStates();
     // Skip a few frames to ensure image constraints are set correctly
     Future.delayed(const Duration(milliseconds: 60), () {
-      calcCropRect();
-      calcFitToScreen();
-      _imageSizeIsDecoded = true;
+      if (!mounted) return;
+      // The image box takes its decoded size only once a frame lays it out,
+      // and this timer can run before that frame. Measured against the box
+      // from before the decode, the crop would be empty and the fit scale
+      // infinite, so fit after the next frame.
       _updateAllStates();
-      cropRotateEditorCallbacks?.handleUpdateUI();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        calcCropRect();
+        calcFitToScreen();
+        _imageSizeIsDecoded = true;
+        _updateAllStates();
+        cropRotateEditorCallbacks?.handleUpdateUI();
+      });
     });
   }
 
