@@ -435,6 +435,22 @@ void main() {
           );
         }
       });
+
+      test('lists the registered looks as they were when read', () {
+        const other = _LoopLook('test-other');
+        TextLayerEffect.registerCustom(other);
+        addTearDown(() => TextLayerEffect.unregisterCustom(other.id));
+
+        final listed = TextLayerEffect.customEffects;
+        expect(listed, containsAll([look, other]));
+        for (final registered in listed) {
+          TextLayerEffect.unregisterCustom(registered.id);
+        }
+
+        expect(listed, containsAll([look, other]));
+        expect(TextLayerEffect.customEffects, isEmpty);
+        expect(TextLayerEffect.customEffect(look.id), isNull);
+      });
     });
   });
 }

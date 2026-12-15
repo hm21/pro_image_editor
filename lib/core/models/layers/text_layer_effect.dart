@@ -310,9 +310,10 @@ class TextLayerEffect {
   /// The look registered under [id], or `null` for none.
   static CustomTextLayerEffect? customEffect(String id) => _customEffects[id];
 
-  /// Every look the app registered.
+  /// Every look the app registered, as they are now: looks registered or
+  /// removed later, also while this is read, do not change it.
   static Iterable<CustomTextLayerEffect> get customEffects =>
-      _customEffects.values;
+      List.unmodifiable(_customEffects.values);
 
   /// What the effect draws.
   final TextLayerEffectType type;
