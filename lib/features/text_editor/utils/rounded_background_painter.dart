@@ -595,7 +595,13 @@ class RoundedBackgroundTextPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final effectPaint = this.effectPaint;
     if (effectPaint != null && effectPaint.effect.paintsText) {
-      effectPaint.paint(canvas, size, (canvas) => _paintSlices(canvas, size));
+      // The text moves the canvas to where it sits; the effect may draw it
+      // again, or draw more, where it left the canvas.
+      effectPaint.paint(canvas, size, (canvas) {
+        canvas.save();
+        _paintSlices(canvas, size);
+        canvas.restore();
+      });
       return;
     }
     _paintSlices(canvas, size);

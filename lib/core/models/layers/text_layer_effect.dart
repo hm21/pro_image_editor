@@ -125,7 +125,9 @@ abstract class CustomTextLayerEffect {
   /// Draws the text of [size] onto [canvas] at [frame], for text at
   /// [fontSize]: [paintText] draws everything the text shows, its background
   /// and outline included, and may be called any number of times, such as
-  /// shifted, clipped or inside a layer with a filter or a shader.
+  /// shifted, clipped or inside a layer with a filter or a shader, also on
+  /// another canvas, such as one that records a picture. It leaves the
+  /// canvas it draws on as it found it.
   ///
   /// Only called when [paintsText] is `true`. Hit testing ignores what it
   /// moves. See [TextLayerEffect.paint].

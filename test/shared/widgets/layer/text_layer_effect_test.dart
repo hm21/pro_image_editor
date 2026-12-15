@@ -244,6 +244,31 @@ void main() {
         );
       });
 
+      testWidgets('leaves the canvas as it was after the text is drawn', (
+        tester,
+      ) async {
+        const twice = TextLayerEffect.custom('test-twice');
+        TextLayerEffect.registerCustom(const _TwiceLook());
+        addTearDown(() => TextLayerEffect.unregisterCustom('test-twice'));
+        await pumpLayer(tester, buildLayer(effect: twice));
+
+        final drawn = painter(tester);
+        // The text sits away from the corner, so drawing it moves a canvas.
+        expect(drawn.hitBoxCorrectionOffset, isNot(Offset.zero));
+        final recorder = ui.PictureRecorder();
+        _TwiceLook.states.clear();
+        drawn.paint(
+          Canvas(recorder),
+          tester.getSize(find.byType(RoundedBackgroundText)),
+        );
+        recorder.endRecording().dispose();
+
+        // Before the text, after drawing it once and after drawing it again.
+        expect(_TwiceLook.states, hasLength(3));
+        expect(_TwiceLook.states[1], _TwiceLook.states[0]);
+        expect(_TwiceLook.states[2], _TwiceLook.states[0]);
+      });
+
       testWidgets('takes the outline and the room of an app\'s look', (
         tester,
       ) async {
@@ -582,5 +607,41 @@ class _BounceLook extends CustomTextLayerEffect {
       ..translate(0, frame.toDouble());
     paintText(canvas);
     canvas.restore();
+  }
+}
+
+/// A look that draws the text twice, noting the transform and the save
+/// count of the canvas before it and after each time.
+class _TwiceLook extends CustomTextLayerEffect {
+  const _TwiceLook();
+
+  /// The state of the canvas each time it is noted, as its save count
+  /// followed by its transform. Static, since the look is const.
+  static final List<List<double>> states = [];
+
+  @override
+  String get id => 'test-twice';
+
+  @override
+  bool get paintsText => true;
+
+  @override
+  void paint(
+    TextLayerEffect effect,
+    Canvas canvas,
+    Size size, {
+    required double fontSize,
+    required int frame,
+    required void Function(Canvas canvas) paintText,
+  }) {
+    void note() => states.add([
+      canvas.getSaveCount().toDouble(),
+      ...canvas.getTransform(),
+    ]);
+    note();
+    paintText(canvas);
+    note();
+    paintText(canvas);
+    note();
   }
 }
