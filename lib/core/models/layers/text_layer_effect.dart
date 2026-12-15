@@ -107,11 +107,13 @@ abstract class CustomTextLayerEffect {
   }) => (width: width, color: color);
 
   /// How far beyond the glyphs the look draws at its widest frame, on each
-  /// axis, beyond what the text's shadows and those of [shadowsAt] take,
-  /// for text at [fontSize]. See [TextLayerEffect.reachFor].
+  /// axis, for text at [fontSize]. See [TextLayerEffect.reachFor].
   ///
-  /// A look that moves the glyphs in [paint] counts the text's own
-  /// [shadows] it moves along with them.
+  /// The text keeps room for the shadows of the frame it shows, its own and
+  /// those of [shadowsAt], and for at least this much, on top of its
+  /// outline. Return the most any frame needs, so every frame of the loop
+  /// has the same size: shadows that reach further at another frame, and
+  /// glyphs that [paint] moves together with the text's own [shadows].
   Offset reachFor(
     TextLayerEffect effect,
     double fontSize, {
@@ -264,8 +266,12 @@ class TextLayerEffect {
        );
 
   /// Reads an effect from a map written by [toMap], or `null` when the map
-  /// names no known [TextLayerEffectType], so data from a newer version
-  /// loads without its effect rather than throwing.
+  /// names no known [TextLayerEffectType], or a
+  /// [TextLayerEffectType.custom] without an id, so data from a newer
+  /// version loads without its effect rather than throwing.
+  ///
+  /// An app's look is read whether or not it is registered, so it is kept
+  /// when the layer is saved again; it draws nothing until it is.
   static TextLayerEffect? fromMap(Map<String, dynamic> map) {
     final typeName = map['type'];
     TextLayerEffectType? type;
@@ -283,8 +289,6 @@ class TextLayerEffect {
         : rawIntensity.clamp(0.0, 1.0);
     if (type == TextLayerEffectType.custom) {
       final id = map['id'];
-      // Kept while its look is not registered, so it is not lost when the
-      // layer is saved again; it draws nothing until then.
       if (id is! String || id.isEmpty) return null;
       return TextLayerEffect.custom(id, color: color, intensity: intensity);
     }
