@@ -65,6 +65,9 @@ abstract class CustomTextLayerEffect {
 
   /// How many frames a second the look plays at, or `0` for a look that
   /// does not change. See [TextLayerEffect.frameRate].
+  ///
+  /// The look plays only with a [frameRate] above `0` and a [frameCount]
+  /// above `1`; otherwise it does not change and is drawn at frame `0`.
   int get frameRate => 0;
 
   /// How many frames the loop of an animated look has, or `1` for one that
@@ -72,7 +75,7 @@ abstract class CustomTextLayerEffect {
   int get frameCount => 1;
 
   /// The frame shown where time does not move, such as under reduced
-  /// motion. See [TextLayerEffect.stillFrame].
+  /// motion, taken into the loop. See [TextLayerEffect.stillFrame].
   int get stillFrame => 0;
 
   /// The shadows the look casts behind the glyphs of a text at [fontSize]
@@ -358,7 +361,7 @@ class TextLayerEffect {
   /// Whether the effect changes over time; see [frameCount].
   bool get isAnimated => switch (type) {
     TextLayerEffectType.glitch || TextLayerEffectType.shine => true,
-    TextLayerEffectType.custom => frameRate > 0 && frameCount > 1,
+    TextLayerEffectType.custom => _customLoop.frameCount > 1,
     _ => false,
   };
 
@@ -370,18 +373,31 @@ class TextLayerEffect {
   int get frameRate => switch (type) {
     TextLayerEffectType.glitch => 12,
     TextLayerEffectType.shine => 30,
-    TextLayerEffectType.custom => math.max(0, custom?.frameRate ?? 0),
+    TextLayerEffectType.custom => _customLoop.frameRate,
     _ => 0,
   };
 
   /// How many frames the loop of an [isAnimated] effect has, or `1` for one
-  /// that does not change. Each loop lasts two seconds.
+  /// that does not change. The loop of a built-in effect lasts two seconds.
   int get frameCount => switch (type) {
     TextLayerEffectType.glitch => 24,
     TextLayerEffectType.shine => 60,
-    TextLayerEffectType.custom => math.max(1, custom?.frameCount ?? 1),
+    TextLayerEffectType.custom => _customLoop.frameCount,
     _ => 1,
   };
+
+  /// The loop of the app's look: still, with no frame rate and one frame,
+  /// unless the look has both a frame rate and more than one frame.
+  ({int frameRate, int frameCount}) get _customLoop {
+    final custom = this.custom;
+    if (custom == null) return (frameRate: 0, frameCount: 1);
+    final frameRate = custom.frameRate;
+    final frameCount = custom.frameCount;
+    if (frameRate <= 0 || frameCount <= 1) {
+      return (frameRate: 0, frameCount: 1);
+    }
+    return (frameRate: frameRate, frameCount: frameCount);
+  }
 
   /// How long one frame shows.
   Duration get frameDuration => frameRate == 0
@@ -394,7 +410,8 @@ class TextLayerEffect {
   int get stillFrame => switch (type) {
     TextLayerEffectType.glitch => 3,
     TextLayerEffectType.shine => _shineSweepFrames ~/ 2,
-    TextLayerEffectType.custom => (custom?.stillFrame ?? 0) % frameCount,
+    TextLayerEffectType.custom =>
+      isAnimated ? (custom?.stillFrame ?? 0) % frameCount : 0,
     _ => 0,
   };
 

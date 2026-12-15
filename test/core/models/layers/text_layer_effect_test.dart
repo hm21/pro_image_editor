@@ -388,6 +388,32 @@ void main() {
         expect(copy.intensity, 0.9);
         expect(copy, isNot(ripple));
       });
+
+      test('stays still unless it has a frame rate and frames to play', () {
+        const looks = [
+          _LoopLook('test-rate-only', frameRate: 10, stillFrame: 3),
+          _LoopLook('test-frames-only', frameCount: 20, stillFrame: 5),
+          _LoopLook('test-negative', frameRate: -10, frameCount: -20),
+        ];
+        for (final look in looks) {
+          TextLayerEffect.registerCustom(look);
+          addTearDown(() => TextLayerEffect.unregisterCustom(look.id));
+          final effect = TextLayerEffect.custom(look.id);
+
+          expect(effect.isAnimated, isFalse, reason: look.id);
+          expect(effect.frameRate, 0, reason: look.id);
+          expect(effect.frameCount, 1, reason: look.id);
+          expect(effect.frameDuration, Duration.zero, reason: look.id);
+          expect(effect.stillFrame, 0, reason: look.id);
+          expect(effect.frameAt(const Duration(seconds: 1)), 0);
+          // Drawn at frame 0, whatever frame it is asked for.
+          expect(
+            effect.shadowsAt(40, frame: 7).single.offset,
+            Offset.zero,
+            reason: look.id,
+          );
+        }
+      });
     });
   });
 }
@@ -462,4 +488,31 @@ class _RippleLook extends CustomTextLayerEffect {
     paintText(canvas);
     canvas.restore();
   }
+}
+
+/// A look with the loop it is given, whose shadow sits as far to the right
+/// as the frame it is drawn at.
+class _LoopLook extends CustomTextLayerEffect {
+  const _LoopLook(
+    this.id, {
+    this.frameRate = 0,
+    this.frameCount = 1,
+    this.stillFrame = 0,
+  });
+
+  @override
+  final String id;
+
+  @override
+  final int frameRate;
+
+  @override
+  final int frameCount;
+
+  @override
+  final int stillFrame;
+
+  @override
+  List<Shadow> shadowsAt(TextLayerEffect effect, double fontSize, int frame) =>
+      [Shadow(offset: Offset(frame.toDouble(), 0))];
 }
