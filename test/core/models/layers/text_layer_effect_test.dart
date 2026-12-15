@@ -389,6 +389,27 @@ void main() {
         expect(copy, isNot(ripple));
       });
 
+      test('cannot turn a built-in effect into a look through copyWith', () {
+        expect(
+          () => glitch.copyWith(type: TextLayerEffectType.custom),
+          throwsAssertionError,
+        );
+        expect(
+          ripple.copyWith(type: TextLayerEffectType.glitch).customId,
+          null,
+        );
+      });
+
+      test('needs an id that is not empty', () {
+        const nameless = _LoopLook('');
+
+        expect(() => TextLayerEffect.custom(nameless.id), throwsAssertionError);
+        expect(
+          () => TextLayerEffect.registerCustom(nameless),
+          throwsAssertionError,
+        );
+      });
+
       test('stays still unless it has a frame rate and frames to play', () {
         const looks = [
           _LoopLook('test-rate-only', frameRate: 10, stillFrame: 3),

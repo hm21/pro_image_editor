@@ -59,8 +59,8 @@ abstract class CustomTextLayerEffect {
   /// Creates a look.
   const CustomTextLayerEffect();
 
-  /// The name the look is registered and stored under. Unique among the
-  /// registered looks and stable across versions of the app.
+  /// The name the look is registered and stored under: not empty, unique
+  /// among the registered looks and stable across versions of the app.
   String get id;
 
   /// How many frames a second the look plays at, or `0` for a look that
@@ -257,7 +257,11 @@ class TextLayerEffect {
     this.color = const Color(0xFFFFFFFF),
     this.intensity = 0.5,
   }) : type = TextLayerEffectType.custom,
-       customId = id;
+       customId = id,
+       assert(
+         id != '',
+         'A look of the app needs the id it is registered under',
+       );
 
   /// Reads an effect from a map written by [toMap], or `null` when the map
   /// names no known [TextLayerEffectType], so data from a newer version
@@ -294,7 +298,9 @@ class TextLayerEffect {
   /// [TextLayerEffect.custom] with its id draw it. Replaces a look
   /// registered under the same id.
   static void registerCustom(CustomTextLayerEffect effect) {
-    _customEffects[effect.id] = effect;
+    final id = effect.id;
+    assert(id.isNotEmpty, 'A look of the app needs an id that is not empty');
+    _customEffects[id] = effect;
   }
 
   /// Removes the look registered under [id]; layers using it then draw no
@@ -697,7 +703,9 @@ class TextLayerEffect {
   /// Creates a copy with the given fields replaced.
   ///
   /// An app's look keeps its [customId]; a [type] other than
-  /// [TextLayerEffectType.custom] makes a built-in effect.
+  /// [TextLayerEffectType.custom] makes a built-in effect. A built-in effect
+  /// has no id to turn into an app's look with, so use
+  /// [TextLayerEffect.custom] for that.
   TextLayerEffect copyWith({
     TextLayerEffectType? type,
     Color? color,
@@ -705,6 +713,11 @@ class TextLayerEffect {
   }) {
     final newType = type ?? this.type;
     if (newType == TextLayerEffectType.custom) {
+      assert(
+        customId != null,
+        'A built-in effect cannot become a look of the app through copyWith; '
+        'use TextLayerEffect.custom with the id of the look',
+      );
       return TextLayerEffect.custom(
         customId ?? '',
         color: color ?? this.color,
