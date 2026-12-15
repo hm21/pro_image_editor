@@ -1,5 +1,8 @@
 # Changelog
 
+## 14.35.0
+- **FEAT**(text-editor): Apps can add their own text effects without a new package version: register a `CustomTextLayerEffect` with `TextLayerEffect.registerCustom` and use it through `TextLayerEffect.custom`. A look can cast shadows, change the fill and the outline, reserve room and draw the text itself, also while it is typed and in the frames `Layer.captureAllLayers` captures.
+
 ## 14.34.1
 - **FIX**(crop-rotate-editor): A slow image decode no longer leaves an empty crop and an infinite zoom.
 

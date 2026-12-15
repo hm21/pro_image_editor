@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '/core/models/editor_configs/text_editor_configs.dart';
 import '/core/models/layers/text_layer.dart';
+import '/core/models/layers/text_layer_effect.dart';
 import '/shared/extensions/text_style_extension.dart';
 import '../../../../features/text_editor/inline_text_edit_session.dart';
 import '../../../../features/text_editor/widgets/rounded_background_text/rounded_background_text.dart';
@@ -229,6 +230,17 @@ class LayerWidgetTextItem extends StatefulWidget {
     // The shadows the text casts on its own, which a glitch slides sideways
     // along with the glyphs.
     final ownShadows = finalStyle.shadows ?? const <Shadow>[];
+    final ownOutline = (
+      width: layer.outlineWidth * effectScale,
+      color: layer.outlineColor,
+    );
+    final outline =
+        effect?.outlineFor(
+          renderedFontSize,
+          width: ownOutline.width,
+          color: ownOutline.color,
+        ) ??
+        ownOutline;
     if (effect != null) {
       final effectShadows = effect.shadowsAt(
         renderedFontSize,
@@ -257,8 +269,8 @@ class LayerWidgetTextItem extends StatefulWidget {
       backgroundColor: layer.background,
       textAlign: layer.align,
       leadingDistribution: textEditorConfigs.style.leadingDistribution,
-      outlineWidth: layer.outlineWidth * effectScale,
-      outlineColor: layer.outlineColor,
+      outlineWidth: outline.width,
+      outlineColor: outline.color,
       gradient:
           effect?.gradientAt(
             effectFrame,
@@ -270,6 +282,13 @@ class LayerWidgetTextItem extends StatefulWidget {
       reserveEffectSpace: true,
       visibleLength: revealedLength,
       effectSlices: effect?.slicesAt(renderedFontSize, effectFrame) ?? const [],
+      effectPaint: effect != null && effect.paintsText
+          ? TextLayerEffectPaint(
+              effect: effect,
+              fontSize: renderedFontSize,
+              frame: effectFrame,
+            )
+          : null,
       effectReach:
           effect?.reachFor(renderedFontSize, shadows: ownShadows) ??
           Offset.zero,
@@ -432,6 +451,17 @@ class _LayerWidgetTextItemState extends State<LayerWidgetTextItem> {
     if (effectShadows.isNotEmpty) {
       style = style.copyWith(shadows: [...?style.shadows, ...effectShadows]);
     }
+    final ownOutline = (
+      width: session.outlineWidth * effectScale,
+      color: session.outlineColor,
+    );
+    final outline =
+        effect?.outlineFor(
+          fontSize,
+          width: ownOutline.width,
+          color: ownOutline.color,
+        ) ??
+        ownOutline;
     final box = session.editingBox(layer);
     final scaledBox = box?.copyWith(size: box.size * layer.scale);
     final wrapWidth = layer.maxTextWidth == null
@@ -450,8 +480,8 @@ class _LayerWidgetTextItemState extends State<LayerWidgetTextItem> {
       textWrapWidth: wrapWidth,
       cursorWidth: 2,
       cursorHeight: fontSize,
-      outlineWidth: session.outlineWidth * effectScale,
-      outlineColor: session.outlineColor,
+      outlineWidth: outline.width,
+      outlineColor: outline.color,
       gradient:
           effect?.gradientAt(
             _effectFrame,
@@ -460,6 +490,13 @@ class _LayerWidgetTextItemState extends State<LayerWidgetTextItem> {
           ) ??
           session.gradient,
       curvature: session.curvature,
+      effectPaint: effect != null && effect.paintsText
+          ? TextLayerEffectPaint(
+              effect: effect,
+              fontSize: fontSize,
+              frame: _effectFrame,
+            )
+          : null,
       box: scaledBox,
       // The editor ends the edit on a click outside the layer. Any other
       // click, on the padding, a handle or a format bar, keeps typing.

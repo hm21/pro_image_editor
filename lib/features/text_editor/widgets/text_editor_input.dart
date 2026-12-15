@@ -251,6 +251,14 @@ class _TextEditorInputState extends State<TextEditorInput>
     final effectShadows =
         effect?.shadowsAt(widget.textFontSize, frame: _effectFrame) ??
         const <Shadow>[];
+    final ownOutline = (width: widget.outlineWidth, color: widget.outlineColor);
+    final outline =
+        effect?.outlineFor(
+          widget.textFontSize,
+          width: ownOutline.width,
+          color: ownOutline.color,
+        ) ??
+        ownOutline;
     return Transform.scale(
       scale: widget.scaleFactor,
       child: Hero(
@@ -304,8 +312,15 @@ class _TextEditorInputState extends State<TextEditorInput>
                   : [...?shadows, ...effectShadows],
               decoration: layerStyle.decoration ?? TextDecoration.none,
             ),
-            outlineWidth: widget.outlineWidth,
-            outlineColor: widget.outlineColor,
+            outlineWidth: outline.width,
+            outlineColor: outline.color,
+            effectPaint: effect != null && effect.paintsText
+                ? TextLayerEffectPaint(
+                    effect: effect,
+                    fontSize: widget.textFontSize,
+                    frame: _effectFrame,
+                  )
+                : null,
             gradient: effect == null
                 ? widget.gradient
                 : effect.gradientAt(

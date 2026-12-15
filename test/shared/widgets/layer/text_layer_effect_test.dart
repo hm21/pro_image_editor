@@ -14,6 +14,10 @@ void main() {
   const neon = TextLayerEffect(type: TextLayerEffectType.neon, color: pink);
   const glitch = TextLayerEffect(type: TextLayerEffectType.glitch);
   const shine = TextLayerEffect(type: TextLayerEffectType.shine);
+  const bounce = TextLayerEffect.custom('test-bounce', color: pink);
+
+  setUp(() => TextLayerEffect.registerCustom(const _BounceLook()));
+  tearDown(() => TextLayerEffect.unregisterCustom('test-bounce'));
 
   /// A frame of the glitch without a burst, and one with.
   const calmFrame = 0;
@@ -208,6 +212,81 @@ void main() {
         expect(text(tester).gradient, isNull);
       });
 
+      testWidgets('lets an app\'s look draw the text its own way', (
+        tester,
+      ) async {
+        await pumpLayer(
+          tester,
+          buildLayer(effect: bounce),
+          playTimeNotifier: playTime,
+        );
+        playTime.value = timeOf(bounce, 7);
+        await tester.pump();
+
+        final drawn = painter(tester);
+        final size = tester.getSize(find.byType(RoundedBackgroundText));
+        final canvas = TestRecordingCanvas();
+        drawn.paint(canvas, size);
+        final shifts = [
+          for (final call in canvas.invocations)
+            if (call.invocation.memberName == #translate)
+              call.invocation.positionalArguments[1] as double,
+        ];
+
+        expect(drawn.effectPaint!.frame, 7);
+        // The look's own shift comes before the text's.
+        expect(shifts.first, 7);
+        expect(
+          canvas.invocations.where(
+            (call) => call.invocation.memberName == #drawParagraph,
+          ),
+          isNotEmpty,
+        );
+      });
+
+      testWidgets('leaves the canvas as it was after the text is drawn', (
+        tester,
+      ) async {
+        const twice = TextLayerEffect.custom('test-twice');
+        TextLayerEffect.registerCustom(const _TwiceLook());
+        addTearDown(() => TextLayerEffect.unregisterCustom('test-twice'));
+        await pumpLayer(tester, buildLayer(effect: twice));
+
+        final drawn = painter(tester);
+        // The text sits away from the corner, so drawing it moves a canvas.
+        expect(drawn.hitBoxCorrectionOffset, isNot(Offset.zero));
+        final recorder = ui.PictureRecorder();
+        _TwiceLook.states.clear();
+        drawn.paint(
+          Canvas(recorder),
+          tester.getSize(find.byType(RoundedBackgroundText)),
+        );
+        recorder.endRecording().dispose();
+
+        // Before the text, after drawing it once and after drawing it again.
+        expect(_TwiceLook.states, hasLength(3));
+        expect(_TwiceLook.states[1], _TwiceLook.states[0]);
+        expect(_TwiceLook.states[2], _TwiceLook.states[0]);
+      });
+
+      testWidgets('takes the outline and the room of an app\'s look', (
+        tester,
+      ) async {
+        await pumpLayer(tester, buildLayer());
+        final plain = tester.getSize(find.byType(RoundedBackgroundText));
+
+        await pumpLayer(tester, buildLayer(effect: bounce));
+        final rendered = text(tester);
+
+        expect(rendered.outlineColor, pink);
+        expect(rendered.outlineWidth, greaterThan(0));
+        expect(rendered.effectReach, isNot(Offset.zero));
+        expect(
+          tester.getSize(find.byType(RoundedBackgroundText)).height,
+          greaterThan(plain.height + rendered.effectReach.dy),
+        );
+      });
+
       testWidgets('shows the still frame without a playback position', (
         tester,
       ) async {
@@ -294,6 +373,29 @@ void main() {
         );
         // The base image is the still frame.
         expect(exported.bytes, exported.effectFrames[glitch.stillFrame]);
+      });
+
+      testWidgets('captures every frame of an app\'s look at one size', (
+        tester,
+      ) async {
+        final exported = await capture(tester, buildLayer(effect: bounce));
+
+        expect(exported.effectFrames, hasLength(bounce.frameCount));
+        expect(exported.effectFrameDuration, bounce.frameDuration);
+        await tester.runAsync(() async {
+          final base = await decode(exported.bytes);
+          for (final frame in exported.effectFrames) {
+            final image = await decode(frame);
+            expect(image.width, base.width);
+            expect(image.height, base.height);
+            image.dispose();
+          }
+          base.dispose();
+        });
+        expect(
+          listEquals(exported.effectFrames[0], exported.effectFrames[5]),
+          isFalse,
+        );
       });
 
       testWidgets('captures no frames for an effect that does not move', (
@@ -408,6 +510,34 @@ void main() {
       expect(field.style.shadows!.every((s) => s.color == pink), isTrue);
     });
 
+    testWidgets('lets an app\'s look draw the text being typed', (
+      tester,
+    ) async {
+      final editor = await open(tester, TextLayer(text: 'Hello'));
+      editor.setEffect(bounce);
+      await tester.pump();
+
+      final field = tester.widget<RoundedBackgroundTextField>(
+        find.byType(RoundedBackgroundTextField),
+      );
+      expect(field.effectPaint?.effect, bounce);
+      expect(field.outlineColor, pink);
+      // The look draws the glyphs beneath, so the field leaves its own clear.
+      final editable = tester.widget<TextField>(find.byType(TextField));
+      expect(editable.style!.color, Colors.transparent);
+      final beneath = tester.widget<RoundedBackgroundText>(
+        find.descendant(
+          of: find.byType(RoundedBackgroundTextField),
+          matching: find.byType(RoundedBackgroundText),
+        ),
+      );
+      expect(beneath.effectPaint?.effect, bounce);
+      expect(beneath.text.style!.color, isNot(Colors.transparent));
+
+      editor.setEffect(null);
+      await tester.pumpAndSettle();
+    });
+
     testWidgets('plays an animated effect while the text is typed', (
       tester,
     ) async {
@@ -429,4 +559,89 @@ void main() {
       await tester.pumpAndSettle();
     });
   });
+}
+
+/// A look that drops the text down by its frame, with an outline and room
+/// of its own.
+class _BounceLook extends CustomTextLayerEffect {
+  const _BounceLook();
+
+  @override
+  String get id => 'test-bounce';
+
+  @override
+  int get frameRate => 10;
+
+  @override
+  int get frameCount => 10;
+
+  @override
+  ({double width, Color color}) outlineFor(
+    TextLayerEffect effect,
+    double fontSize, {
+    required double width,
+    required Color color,
+  }) => (width: fontSize * 0.05, color: effect.color);
+
+  @override
+  Offset reachFor(
+    TextLayerEffect effect,
+    double fontSize, {
+    List<Shadow> shadows = const [],
+  }) => Offset(0, frameCount.toDouble());
+
+  @override
+  bool get paintsText => true;
+
+  @override
+  void paint(
+    TextLayerEffect effect,
+    Canvas canvas,
+    Size size, {
+    required double fontSize,
+    required int frame,
+    required void Function(Canvas canvas) paintText,
+  }) {
+    canvas
+      ..save()
+      ..translate(0, frame.toDouble());
+    paintText(canvas);
+    canvas.restore();
+  }
+}
+
+/// A look that draws the text twice, noting the transform and the save
+/// count of the canvas before it and after each time.
+class _TwiceLook extends CustomTextLayerEffect {
+  const _TwiceLook();
+
+  /// The state of the canvas each time it is noted, as its save count
+  /// followed by its transform. Static, since the look is const.
+  static final List<List<double>> states = [];
+
+  @override
+  String get id => 'test-twice';
+
+  @override
+  bool get paintsText => true;
+
+  @override
+  void paint(
+    TextLayerEffect effect,
+    Canvas canvas,
+    Size size, {
+    required double fontSize,
+    required int frame,
+    required void Function(Canvas canvas) paintText,
+  }) {
+    void note() => states.add([
+      canvas.getSaveCount().toDouble(),
+      ...canvas.getTransform(),
+    ]);
+    note();
+    paintText(canvas);
+    note();
+    paintText(canvas);
+    note();
+  }
 }

@@ -46,6 +46,7 @@ class RoundedBackgroundText extends StatelessWidget {
     this.gradient,
     this.curvature = 0,
     this.effectSlices = const [],
+    this.effectPaint,
     this.effectReach = Offset.zero,
   }) : text = TextSpan(text: text, style: style);
 
@@ -75,6 +76,7 @@ class RoundedBackgroundText extends StatelessWidget {
     this.gradient,
     this.curvature = 0,
     this.effectSlices = const [],
+    this.effectPaint,
     this.effectReach = Offset.zero,
   });
 
@@ -202,6 +204,14 @@ class RoundedBackgroundText extends StatelessWidget {
   /// included, and the bands are measured against the height the widget
   /// paints at. Hit testing ignores the shift.
   final List<TextLayerEffectSlice> effectSlices;
+
+  /// An effect that draws the text itself, such as an app's look (see
+  /// `CustomTextLayerEffect.paint`), or `null` to draw it as usual.
+  ///
+  /// It draws everything the widget paints, background included, and may
+  /// draw beyond the widget's bounds; [effectReach] keeps room for that.
+  /// Hit testing ignores what it moves.
+  final TextLayerEffectPaint? effectPaint;
 
   /// How far beyond the glyphs an effect draws that the shadows of [text]
   /// leave out, on each axis, such as [effectSlices] shifted sideways (see
@@ -658,6 +668,7 @@ class RoundedBackgroundText extends StatelessWidget {
         curvedText: bent?.runs ?? const {},
         curvedBounds: bent?.bounds,
         slices: effectSlices,
+        effectPaint: effectPaint,
       );
     }
 
@@ -1138,6 +1149,13 @@ class RoundedBackgroundText extends StatelessWidget {
           'effectSlices',
           effectSlices,
           ifEmpty: 'whole',
+        ),
+      )
+      ..add(
+        DiagnosticsProperty<TextLayerEffectPaint>(
+          'effectPaint',
+          effectPaint,
+          defaultValue: null,
         ),
       )
       ..add(

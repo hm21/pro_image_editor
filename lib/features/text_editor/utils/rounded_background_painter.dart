@@ -44,6 +44,7 @@ class RoundedBackgroundTextPainter extends CustomPainter {
     this.curvedText = const {},
     this.curvedBounds,
     this.slices = const [],
+    this.effectPaint,
   });
 
   /// Callback function triggered with the result of a hit test on the text
@@ -586,8 +587,28 @@ class RoundedBackgroundTextPainter extends CustomPainter {
   /// `RoundedBackgroundText.effectSlices`.
   final List<TextLayerEffectSlice> slices;
 
+  /// An effect that draws the text itself, such as an app's look, or `null`
+  /// to draw it as usual. See `RoundedBackgroundText.effectPaint`.
+  final TextLayerEffectPaint? effectPaint;
+
   @override
   void paint(Canvas canvas, Size size) {
+    final effectPaint = this.effectPaint;
+    if (effectPaint != null && effectPaint.effect.paintsText) {
+      // The text moves the canvas to where it sits; the effect may draw it
+      // again, or draw more, where it left the canvas.
+      effectPaint.paint(canvas, size, (canvas) {
+        canvas.save();
+        _paintSlices(canvas, size);
+        canvas.restore();
+      });
+      return;
+    }
+    _paintSlices(canvas, size);
+  }
+
+  /// Paints everything, in the bands of [slices] when there are any.
+  void _paintSlices(Canvas canvas, Size size) {
     if (slices.isEmpty) {
       _paintContent(canvas, size);
       return;
@@ -727,7 +748,8 @@ class RoundedBackgroundTextPainter extends CustomPainter {
         oldDelegate.curve != curve ||
         oldDelegate.curvedBounds != curvedBounds ||
         !mapEquals(oldDelegate.curvedText, curvedText) ||
-        !listEquals(oldDelegate.slices, slices);
+        !listEquals(oldDelegate.slices, slices) ||
+        oldDelegate.effectPaint != effectPaint;
 
     if (changed) _cachedPath = null; // invalidate cache
 
@@ -760,7 +782,8 @@ class RoundedBackgroundTextPainter extends CustomPainter {
         other.curve == curve &&
         other.curvedBounds == curvedBounds &&
         mapEquals(other.curvedText, curvedText) &&
-        listEquals(other.slices, slices);
+        listEquals(other.slices, slices) &&
+        other.effectPaint == effectPaint;
   }
 
   @override
@@ -786,6 +809,7 @@ class RoundedBackgroundTextPainter extends CustomPainter {
         curve.hashCode ^
         curvedBounds.hashCode ^
         Object.hashAllUnordered(curvedText.values) ^
-        Object.hashAll(slices);
+        Object.hashAll(slices) ^
+        effectPaint.hashCode;
   }
 }

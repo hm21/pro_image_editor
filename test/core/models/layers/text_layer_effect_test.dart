@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -262,5 +263,293 @@ void main() {
         }
       });
     });
+
+    group('custom', () {
+      const look = _RippleLook();
+      const ripple = TextLayerEffect.custom(
+        'test-ripple',
+        color: Color(0xFF00FF00),
+        intensity: 0.25,
+      );
+
+      setUp(() => TextLayerEffect.registerCustom(look));
+      tearDown(() => TextLayerEffect.unregisterCustom(look.id));
+
+      test('reads what toMap writes', () {
+        final read = TextLayerEffect.fromMap(ripple.toMap());
+
+        expect(read, ripple);
+        expect(read!.type, TextLayerEffectType.custom);
+        expect(read.customId, 'test-ripple');
+      });
+
+      test('returns null for a custom effect without an id', () {
+        expect(TextLayerEffect.fromMap({'type': 'custom'}), isNull);
+        expect(TextLayerEffect.fromMap({'type': 'custom', 'id': ''}), isNull);
+      });
+
+      test('keeps a look that is not registered and draws nothing', () {
+        const gradient = TextGradient(
+          colors: [Color(0xFFFF0000), Color(0xFF0000FF)],
+        );
+        final lost = TextLayerEffect.fromMap(
+          const TextLayerEffect.custom('not-registered').toMap(),
+        )!;
+
+        expect(lost.customId, 'not-registered');
+        expect(lost.custom, isNull);
+        expect(lost.isAnimated, isFalse);
+        expect(lost.shadowsAt(40), isEmpty);
+        expect(
+          lost.gradientAt(
+            0,
+            textColor: const Color(0xFFFFFFFF),
+            gradient: gradient,
+          ),
+          gradient,
+        );
+        expect(lost.reachFor(40), Offset.zero);
+        expect(lost.paintsText, isFalse);
+        final outline = lost.outlineFor(
+          40,
+          width: 2,
+          color: const Color(0xFF000000),
+        );
+        expect(outline.width, 2);
+        expect(outline.color, const Color(0xFF000000));
+      });
+
+      test('plays the loop of the registered look', () {
+        expect(ripple.custom, same(look));
+        expect(ripple.isAnimated, isTrue);
+        expect(ripple.frameRate, 10);
+        expect(ripple.frameCount, 20);
+        expect(ripple.frameDuration, const Duration(milliseconds: 100));
+        // Kept inside the loop.
+        expect(ripple.stillFrame, 5);
+        expect(ripple.frameAt(const Duration(milliseconds: 2150)), 1);
+      });
+
+      test('draws the shadows, fill, outline and reach of the look', () {
+        const white = Color(0xFFFFFFFF);
+
+        expect(ripple.shadowsAt(40, frame: 23), [
+          const Shadow(color: Color(0xFF00FF00), offset: Offset(0, 3)),
+        ]);
+        expect(ripple.gradientAt(3, textColor: white)!.colors, [
+          white,
+          const Color(0xFF00FF00),
+        ]);
+        final outline = ripple.outlineFor(40, width: 2, color: white);
+        expect(outline.width, 6);
+        expect(outline.color, const Color(0xFF00FF00));
+        expect(ripple.reachFor(40), const Offset(0, 40));
+        expect(ripple.slicesAt(40, 3), isEmpty);
+      });
+
+      test('lets the look draw the text its own way', () {
+        final recorder = ui.PictureRecorder();
+        final canvas = Canvas(recorder);
+        final painted = <int>[];
+
+        ripple.paint(
+          canvas,
+          const Size(100, 40),
+          fontSize: 40,
+          frame: 22,
+          paintText: (canvas) => painted.add(canvas.getSaveCount()),
+        );
+        recorder.endRecording().dispose();
+
+        // Drawn once, inside the look's own save, at the frame in the loop.
+        expect(painted, [2]);
+        expect(look.lastFrame, 2);
+      });
+
+      test('draws a built-in effect once as it is', () {
+        var painted = 0;
+
+        glitch.paint(
+          Canvas(ui.PictureRecorder()),
+          const Size(100, 40),
+          fontSize: 40,
+          frame: 3,
+          paintText: (_) => painted++,
+        );
+
+        expect(painted, 1);
+        expect(glitch.paintsText, isFalse);
+      });
+
+      test('keeps its id through copyWith', () {
+        final copy = ripple.copyWith(intensity: 0.9);
+
+        expect(copy.customId, 'test-ripple');
+        expect(copy.intensity, 0.9);
+        expect(copy, isNot(ripple));
+      });
+
+      test('cannot turn a built-in effect into a look through copyWith', () {
+        expect(
+          () => glitch.copyWith(type: TextLayerEffectType.custom),
+          throwsAssertionError,
+        );
+        expect(
+          ripple.copyWith(type: TextLayerEffectType.glitch).customId,
+          null,
+        );
+      });
+
+      test('needs an id that is not empty', () {
+        const nameless = _LoopLook('');
+
+        expect(() => TextLayerEffect.custom(nameless.id), throwsAssertionError);
+        expect(
+          () => TextLayerEffect.registerCustom(nameless),
+          throwsAssertionError,
+        );
+      });
+
+      test('stays still unless it has a frame rate and frames to play', () {
+        const looks = [
+          _LoopLook('test-rate-only', frameRate: 10, stillFrame: 3),
+          _LoopLook('test-frames-only', frameCount: 20, stillFrame: 5),
+          _LoopLook('test-negative', frameRate: -10, frameCount: -20),
+        ];
+        for (final look in looks) {
+          TextLayerEffect.registerCustom(look);
+          addTearDown(() => TextLayerEffect.unregisterCustom(look.id));
+          final effect = TextLayerEffect.custom(look.id);
+
+          expect(effect.isAnimated, isFalse, reason: look.id);
+          expect(effect.frameRate, 0, reason: look.id);
+          expect(effect.frameCount, 1, reason: look.id);
+          expect(effect.frameDuration, Duration.zero, reason: look.id);
+          expect(effect.stillFrame, 0, reason: look.id);
+          expect(effect.frameAt(const Duration(seconds: 1)), 0);
+          // Drawn at frame 0, whatever frame it is asked for.
+          expect(
+            effect.shadowsAt(40, frame: 7).single.offset,
+            Offset.zero,
+            reason: look.id,
+          );
+        }
+      });
+
+      test('lists the registered looks as they were when read', () {
+        const other = _LoopLook('test-other');
+        TextLayerEffect.registerCustom(other);
+        addTearDown(() => TextLayerEffect.unregisterCustom(other.id));
+
+        final listed = TextLayerEffect.customEffects;
+        expect(listed, containsAll([look, other]));
+        for (final registered in listed) {
+          TextLayerEffect.unregisterCustom(registered.id);
+        }
+
+        expect(listed, containsAll([look, other]));
+        expect(TextLayerEffect.customEffects, isEmpty);
+        expect(TextLayerEffect.customEffect(look.id), isNull);
+      });
+    });
   });
+}
+
+/// A look that shifts the text down by its frame, with a shadow, a fill and
+/// an outline of its own.
+class _RippleLook extends CustomTextLayerEffect {
+  const _RippleLook();
+
+  /// The frame [paint] was last called with. Static, since the look is
+  /// const.
+  static int? _lastFrame;
+
+  /// See [_lastFrame].
+  int? get lastFrame => _lastFrame;
+
+  @override
+  String get id => 'test-ripple';
+
+  @override
+  int get frameRate => 10;
+
+  @override
+  int get frameCount => 20;
+
+  @override
+  int get stillFrame => 25;
+
+  @override
+  List<Shadow> shadowsAt(TextLayerEffect effect, double fontSize, int frame) =>
+      [Shadow(color: effect.color, offset: Offset(0, frame.toDouble()))];
+
+  @override
+  TextGradient? gradientAt(
+    TextLayerEffect effect,
+    int frame, {
+    required Color textColor,
+    TextGradient? gradient,
+  }) => TextGradient(colors: [textColor, effect.color]);
+
+  @override
+  ({double width, Color color}) outlineFor(
+    TextLayerEffect effect,
+    double fontSize, {
+    required double width,
+    required Color color,
+  }) => (width: width + fontSize * 0.1, color: effect.color);
+
+  @override
+  Offset reachFor(
+    TextLayerEffect effect,
+    double fontSize, {
+    List<Shadow> shadows = const [],
+  }) => Offset(0, fontSize);
+
+  @override
+  bool get paintsText => true;
+
+  @override
+  void paint(
+    TextLayerEffect effect,
+    Canvas canvas,
+    Size size, {
+    required double fontSize,
+    required int frame,
+    required void Function(Canvas canvas) paintText,
+  }) {
+    _lastFrame = frame;
+    canvas
+      ..save()
+      ..translate(0, frame.toDouble());
+    paintText(canvas);
+    canvas.restore();
+  }
+}
+
+/// A look with the loop it is given, whose shadow sits as far to the right
+/// as the frame it is drawn at.
+class _LoopLook extends CustomTextLayerEffect {
+  const _LoopLook(
+    this.id, {
+    this.frameRate = 0,
+    this.frameCount = 1,
+    this.stillFrame = 0,
+  });
+
+  @override
+  final String id;
+
+  @override
+  final int frameRate;
+
+  @override
+  final int frameCount;
+
+  @override
+  final int stillFrame;
+
+  @override
+  List<Shadow> shadowsAt(TextLayerEffect effect, double fontSize, int frame) =>
+      [Shadow(offset: Offset(frame.toDouble(), 0))];
 }

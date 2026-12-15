@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '/core/models/editor_configs/pro_image_editor_configs.dart';
 import '/core/models/layers/text_gradient.dart';
 import '/core/models/layers/text_layer_box.dart';
+import '/core/models/layers/text_layer_effect.dart';
 import '/shared/utils/text_capitals.dart';
 import 'rounded_background_text.dart';
 
@@ -42,6 +43,7 @@ class RoundedBackgroundTextField extends StatefulWidget {
     this.gradient,
     this.textWrapWidth,
     this.curvature = 0,
+    this.effectPaint,
   });
 
   /// Where the lines wrap, measured the way a painted layer wraps them: the
@@ -134,14 +136,27 @@ class RoundedBackgroundTextField extends StatefulWidget {
   /// the straight text back to type into.
   final double curvature;
 
+  /// An effect that draws the text itself, such as an app's look (see
+  /// `CustomTextLayerEffect.paint`), or `null` for none. The field then
+  /// leaves its own glyphs clear and the effect draws them beneath; the
+  /// caret and the selection stay where the glyphs are laid out.
+  final TextLayerEffectPaint? effectPaint;
+
   bool get _hasOutline => outlineWidth > 0 && outlineColor.a > 0;
+
+  /// Whether [effectPaint] draws the glyphs.
+  bool get _paintsEffect => effectPaint?.effect.paintsText ?? false;
+
+  /// Whether the background text draws the glyphs, which the field leaves
+  /// clear: with a gradient, or an effect that draws them.
+  bool get _backgroundPaintsGlyphs => _hasGradient || _paintsEffect;
 
   bool get _hasGradient => gradient?.isValid ?? false;
 
   /// Whether the background text paints the shadows, which it does whenever
   /// it paints something the shadows must fall under: an outline or the
   /// gradient glyphs.
-  bool get _backgroundPaintsShadows => _hasOutline || _hasGradient;
+  bool get _backgroundPaintsShadows => _hasOutline || _backgroundPaintsGlyphs;
 
   @override
   State<RoundedBackgroundTextField> createState() =>
@@ -285,6 +300,7 @@ class _RoundedBackgroundTextFieldState
         outlineColor: widget.outlineColor,
         gradient: widget.gradient,
         curvature: widget.curvature,
+        effectPaint: widget.effectPaint,
       ),
     );
   }
@@ -355,8 +371,8 @@ class _RoundedBackgroundTextFieldState
       fontSize: shrunkSize,
       leadingDistribution: leading,
       shadows: fieldShadows,
-      // The gradient glyphs beneath show through.
-      color: widget._hasGradient ? const Color(0x00000000) : null,
+      // The glyphs drawn beneath show through.
+      color: widget._backgroundPaintsGlyphs ? const Color(0x00000000) : null,
     );
     final vertical = switch (box.verticalAlign) {
       TextLayerBoxVerticalAlign.top => TextAlignVertical.top,
@@ -429,7 +445,10 @@ class _RoundedBackgroundTextFieldState
                 context: context,
                 withComposing: true,
                 style: glyph.copyWith(
-                  color: const Color(0x00000000),
+                  // An effect that draws the glyphs takes their color.
+                  color: widget._paintsEffect && !widget._hasGradient
+                      ? null
+                      : const Color(0x00000000),
                   leadingDistribution: leading,
                 ),
               ),
@@ -439,11 +458,12 @@ class _RoundedBackgroundTextFieldState
               enableHitBoxCorrection: true,
               leadingDistribution: leading,
               reserveEffectSpace: true,
-              // Under gradient glyphs, which the field cannot draw.
-              paintShadows: widget._hasGradient,
+              // Under the glyphs drawn here, which the field cannot draw.
+              paintShadows: widget._backgroundPaintsGlyphs,
               outlineWidth: widget.outlineWidth,
               outlineColor: widget.outlineColor,
               gradient: widget.gradient,
+              effectPaint: widget.effectPaint,
             ),
           ),
         ),
@@ -598,7 +618,10 @@ class _RoundedBackgroundTextFieldState
     // glyphs here as well; the editable glyphs stay clear, and the shadows
     // move here so they fall under the gradient glyphs rather than over them.
     final style = _glyphStyle.copyWith(
-      color: Colors.transparent,
+      // An effect that draws the glyphs takes their color.
+      color: widget._paintsEffect && !widget._hasGradient
+          ? null
+          : Colors.transparent,
       leadingDistribution: widget.configs.style.leadingDistribution,
       shadows: widget._backgroundPaintsShadows ? null : const [],
     );
@@ -631,6 +654,7 @@ class _RoundedBackgroundTextFieldState
           outlineWidth: widget.outlineWidth,
           outlineColor: widget.outlineColor,
           gradient: widget.gradient,
+          effectPaint: widget.effectPaint,
         ),
       ),
     );
@@ -673,7 +697,7 @@ class _RoundedBackgroundTextFieldState
             fontSize: fontSize,
             leadingDistribution: widget.configs.style.leadingDistribution,
             shadows: widget._backgroundPaintsShadows ? const [] : null,
-            color: widget._hasGradient ? Colors.transparent : null,
+            color: widget._backgroundPaintsGlyphs ? Colors.transparent : null,
           ),
           spellCheckConfiguration: _spellCheckConfiguration,
           decoration: InputDecoration.collapsed(
@@ -721,6 +745,13 @@ class _RoundedBackgroundTextFieldState
       ..add(DoubleProperty('outlineWidth', widget.outlineWidth))
       ..add(ColorProperty('outlineColor', widget.outlineColor))
       ..add(DoubleProperty('curvature', widget.curvature, defaultValue: 0))
+      ..add(
+        DiagnosticsProperty<TextLayerEffectPaint>(
+          'effectPaint',
+          widget.effectPaint,
+          defaultValue: null,
+        ),
+      )
       ..add(
         DiagnosticsProperty<TextGradient>(
           'gradient',
