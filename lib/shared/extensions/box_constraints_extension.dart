@@ -14,12 +14,15 @@ extension BoxConstraintsExtension on BoxConstraints {
   /// - `'maxWidth'`: The maximum width constraint.
   /// - `'minHeight'`: The minimum height constraint.
   /// - `'maxHeight'`: The maximum height constraint.
+  ///
+  /// An infinite maximum is left out, because JSON cannot store it. The import
+  /// reads a missing maximum as infinite.
   Map<String, num> toMap({int maxDecimalPlaces = kMaxSafeDecimalPlaces}) {
     return {
       'minWidth': minWidth.roundSmart(maxDecimalPlaces),
-      'maxWidth': maxWidth.roundSmart(maxDecimalPlaces),
+      if (hasBoundedWidth) 'maxWidth': maxWidth.roundSmart(maxDecimalPlaces),
       'minHeight': minHeight.roundSmart(maxDecimalPlaces),
-      'maxHeight': maxHeight.roundSmart(maxDecimalPlaces),
+      if (hasBoundedHeight) 'maxHeight': maxHeight.roundSmart(maxDecimalPlaces),
     };
   }
 }

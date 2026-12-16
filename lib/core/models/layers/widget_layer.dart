@@ -144,6 +144,8 @@ class WidgetLayer extends Layer {
       endTime: layer.endTime,
       enterDuration: layer.enterDuration,
       exitDuration: layer.exitDuration,
+      enterCurve: layer.enterCurve,
+      exitCurve: layer.exitCurve,
       animations: layer.animations,
       keyframes: layer.keyframes,
       mask: layer.mask,

@@ -1,5 +1,10 @@
 # Changelog
 
+## 14.35.1
+- **FIX**(import-export): A text alignment changed after the layer was added is kept when all history steps are exported.
+- **FIX**(import-export): Text, paint and widget layers keep their `enterCurve` and `exitCurve`.
+- **FIX**(import-export): A layer with `boxConstraints` that have no maximum width or height no longer makes `toJson` throw.
+
 ## 14.35.0
 - **FEAT**(text-editor): Apps can add their own text effects without a new package version: register a `CustomTextLayerEffect` with `TextLayerEffect.registerCustom` and use it through `TextLayerEffect.custom`. A look can cast shadows, change the fill and the outline, reserve room and draw the text itself, also while it is typed and in the frames `Layer.captureAllLayers` captures.
 
