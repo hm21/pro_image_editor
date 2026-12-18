@@ -707,8 +707,10 @@ class Layer {
       if (layer.flipY != flipY) 'flipY': flipY.minify(enableMinify),
       if (!mapIsEqual(layer.meta, meta)) 'meta': meta,
       if (interactionChanges.isNotEmpty) 'interaction': interactionChanges,
+      // `null` is written too (here and for the fade curves), so removed
+      // constraints do not come back from the previous step on import.
       if (layer.boxConstraints != boxConstraints)
-        'boxConstraints': boxConstraints!.toMap(
+        'boxConstraints': boxConstraints?.toMap(
           maxDecimalPlaces: maxDecimalPlaces,
         ),
       if (layer.groupId != groupId) 'groupId': groupId,
@@ -719,8 +721,9 @@ class Layer {
       if (layer.exitDuration != exitDuration)
         'exitDuration': exitDuration?.inMilliseconds,
       if (layer.enterCurve != enterCurve)
-        'enterCurve': curveToString(enterCurve!),
-      if (layer.exitCurve != exitCurve) 'exitCurve': curveToString(exitCurve!),
+        'enterCurve': enterCurve == null ? null : curveToString(enterCurve!),
+      if (layer.exitCurve != exitCurve)
+        'exitCurve': exitCurve == null ? null : curveToString(exitCurve!),
       if (!listEquals(layer.animations, animations))
         'animations': animations.map((a) => a.toMap()).toList(),
       if (layer.opacity != opacity)

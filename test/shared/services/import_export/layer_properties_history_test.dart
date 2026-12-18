@@ -108,6 +108,26 @@ void main() {
 
         expect(imported.map((layer) => layer.boxConstraints), constraints);
       });
+
+      test(
+        'drops fade curves and box constraints that a later step removed',
+        () async {
+          final imported = await exportAndImport([
+            EmojiLayer(
+              id: 'emoji',
+              emoji: '🙂',
+              enterCurve: Curves.bounceOut,
+              exitCurve: Curves.easeInCubic,
+              boxConstraints: const BoxConstraints(maxWidth: 300),
+            ),
+            EmojiLayer(id: 'emoji', emoji: '🙂'),
+          ]);
+
+          expect(imported.last.enterCurve, isNull);
+          expect(imported.last.exitCurve, isNull);
+          expect(imported.last.boxConstraints, isNull);
+        },
+      );
     });
   }
 }

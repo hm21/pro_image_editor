@@ -5,9 +5,8 @@ import 'num_extension.dart';
 
 /// An extension on [BoxConstraints] that provides additional functionality
 /// for converting constraint values into a [Map].
-/// ```
 extension BoxConstraintsExtension on BoxConstraints {
-  /// Converts the [BoxConstraints] properties into a [Map<String, double>].
+  /// Converts the [BoxConstraints] properties into a [Map<String, num>].
   ///
   /// The returned map contains the following keys:
   /// - `'minWidth'`: The minimum width constraint.
