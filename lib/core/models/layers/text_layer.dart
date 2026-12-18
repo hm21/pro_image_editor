@@ -192,6 +192,8 @@ class TextLayer extends Layer {
       endTime: layer.endTime,
       enterDuration: layer.enterDuration,
       exitDuration: layer.exitDuration,
+      enterCurve: layer.enterCurve,
+      exitCurve: layer.exitCurve,
       animations: layer.animations,
       keyframes: layer.keyframes,
       mask: layer.mask,
@@ -618,6 +620,7 @@ class TextLayer extends Layer {
       if (paintLayer.background != background) 'background': background.toHex(),
       if (paintLayer.colorMode.name != colorMode.name)
         'colorMode': LayerBackgroundMode.values[colorMode.index].name,
+      if (paintLayer.align != align) 'align': align.name,
       if (paintLayer.customSecondaryColor != customSecondaryColor)
         'customSecondaryColor': customSecondaryColor,
       if (!listEquals(paintLayer.highlights, highlights))

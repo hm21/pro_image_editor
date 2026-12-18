@@ -21,7 +21,7 @@ void main() {
       });
     });
 
-    test('toMap returns correct map for unbounded constraints', () {
+    test('toMap leaves out an infinite maximum', () {
       const constraints = BoxConstraints(
         minWidth: 0,
         maxWidth: double.infinity,
@@ -30,12 +30,7 @@ void main() {
       );
       final map = constraints.toMap();
 
-      expect(map, {
-        'minWidth': 0,
-        'maxWidth': double.infinity,
-        'minHeight': 0,
-        'maxHeight': double.infinity,
-      });
+      expect(map, {'minWidth': 0, 'minHeight': 0});
     });
 
     test('toMap returns correct map for tight constraints', () {
