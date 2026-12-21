@@ -498,9 +498,11 @@ class RoundedBackgroundText extends StatelessWidget {
     final scaledShadows = glyphScale != 1 && paintShadows;
     final curvedShadows = curved && paintShadows;
     // An effect that draws the text from its parts gets the shadows as a part
-    // of their own, apart from the glyphs.
+    // of their own, apart from the glyphs. So does glass, whose shape is that
+    // of the glyphs alone.
     final takesApart = effectPaint?.effect.paintsContent ?? false;
-    final partedShadows = takesApart && paintShadows;
+    final partedShadows =
+        (takesApart || effectPaint?.glass != null) && paintShadows;
     final castsSilhouetteShadows =
         shadows.isNotEmpty &&
         (hasOutline || scaledShadows || curvedShadows || partedShadows);
@@ -576,7 +578,7 @@ class RoundedBackgroundText extends StatelessWidget {
     // draw one by one.
     List<TextCurvePiece> splitLetters() => TextCurvePiece.split(
       painter,
-      keepSpaces: _hasDecoration(text, rootStyle),
+      keepSpaces: _drawsSpaces(text, rootStyle),
     );
 
     /// Leaves out the pieces that do not show yet.
@@ -738,6 +740,23 @@ class RoundedBackgroundText extends StatelessWidget {
         createLetters: !canTakeApart
             ? null
             : () => bent?.runs ?? copyLetters(pieces),
+        // Bent letters are copied with the text.
+        lettersKey: !canTakeApart || bent != null
+            ? null
+            : (
+                // The passes leave out the shadows, which may move alone.
+                text: _restyleRoot(
+                  text as TextSpan,
+                  rootStyle.copyWith(shadows: const []),
+                ),
+                castsShadows: castsSilhouetteShadows,
+                outline: hasOutline ? (outlineWidth, outlineColor) : null,
+                gradient: gradient,
+                visibleLength: visibleLength,
+                direction: painter.textDirection,
+                textScale: textScale,
+                heightBehavior: painter.textHeightBehavior,
+              ),
       );
     }
 
@@ -1021,12 +1040,24 @@ class RoundedBackgroundText extends StatelessWidget {
     return span.children?.every(_isPlainText) ?? true;
   }
 
-  /// Whether [span], in [rootStyle], draws a decoration such as an
-  /// underline, which spaces draw too.
-  static bool _hasDecoration(InlineSpan span, TextStyle rootStyle) {
+  /// [span] in [style] instead of its own.
+  static TextSpan _restyleRoot(TextSpan span, TextStyle style) => TextSpan(
+    text: span.text,
+    style: style,
+    children: span.children,
+    locale: span.locale,
+    spellOut: span.spellOut,
+  );
+
+  /// Whether [span], in [rootStyle], draws a decoration such as an underline
+  /// or a background, which spaces draw too.
+  static bool _drawsSpaces(InlineSpan span, TextStyle rootStyle) {
     bool draws(TextStyle? style) {
-      final decoration = style?.decoration;
-      return decoration != null && decoration != TextDecoration.none;
+      if (style == null) return false;
+      final decoration = style.decoration;
+      return (decoration != null && decoration != TextDecoration.none) ||
+          style.background != null ||
+          (style.backgroundColor?.a ?? 0) > 0;
     }
 
     var found = draws(rootStyle);

@@ -38,8 +38,7 @@ vec4 picture_at(vec2 pixel) {
 }
 
 void main() {
-    /// The input has the size of the target unless the renderer scales it.
-    vec2 pixel = FlutterFragCoord().xy * u_target_size / u_size;
+    vec2 pixel = FlutterFragCoord().xy;
 
     float reach = max(1.0, u_glass.y * 0.35);
     vec2 slope = vec2(
@@ -48,20 +47,28 @@ void main() {
     ) / (2.0 * reach);
     /// The slope of a straight edge blurred by the bevel is 1 / (bevel * 2.5).
     vec2 bend = slope * u_glass.y * 2.5066 * u_glass.x;
-    float cover = map_at(pixel).r * u_row0.w;
 
+    /// An input smaller than the target is a layer of its own, such as a faded
+    /// dialog, and where it lies on the target is unknown: the glass stays
+    /// flat there rather than showing the wrong part of the picture.
+    vec2 whole = step(abs(u_size - u_target_size), vec2(1.5));
+    float cover = map_at(pixel).r * u_row0.w * whole.x * whole.y;
+
+    /// Most of the area around the letters has no glass.
     vec4 sum = vec4(0.0);
-    for (int i = 0; i < 9; i++) {
-        float angle = float(i) * 0.7853982;
-        vec2 around = i == 8
-            ? vec2(0.0)
-            : vec2(cos(angle), sin(angle)) * u_glass.z;
-        float weight = i == 8 ? 0.2 : 0.1;
-        vec2 from = pixel + around;
-        vec4 green = picture_at(from + bend);
-        float red = picture_at(from + bend * (1.0 - u_glass.w)).r;
-        float blue = picture_at(from + bend * (1.0 + u_glass.w)).b;
-        sum += vec4(red, green.g, blue, green.a) * weight;
+    if (cover > 0.0) {
+        for (int i = 0; i < 9; i++) {
+            float angle = float(i) * 0.7853982;
+            vec2 around = i == 8
+                ? vec2(0.0)
+                : vec2(cos(angle), sin(angle)) * u_glass.z;
+            float weight = i == 8 ? 0.2 : 0.1;
+            vec2 from = pixel + around;
+            vec4 green = picture_at(from + bend);
+            float red = picture_at(from + bend * (1.0 - u_glass.w)).r;
+            float blue = picture_at(from + bend * (1.0 + u_glass.w)).b;
+            sum += vec4(red, green.g, blue, green.a) * weight;
+        }
     }
     frag_color = sum * cover;
 }

@@ -67,6 +67,20 @@ class _Pattern extends CustomPainter {
   bool shouldRepaint(_Pattern oldDelegate) => false;
 }
 
+/// The left [share] of a box.
+class _LeftShare extends CustomClipper<Rect> {
+  const _LeftShare(this.share);
+
+  final double share;
+
+  @override
+  Rect getClip(Size size) =>
+      Rect.fromLTWH(0, 0, size.width * share, size.height);
+
+  @override
+  bool shouldReclip(_LeftShare oldClipper) => oldClipper.share != share;
+}
+
 class _Pixels {
   _Pixels(this.width, this.height, this.data);
 
@@ -132,7 +146,11 @@ void main() {
 
   final boundary = GlobalKey();
 
-  Future<void> pump(WidgetTester tester, Widget? above) async {
+  Future<void> pump(
+    WidgetTester tester,
+    Widget? above, {
+    Widget Function(Widget child)? around,
+  }) async {
     tester.view
       ..physicalSize = canvas
       ..devicePixelRatio = 1;
@@ -145,15 +163,17 @@ void main() {
             size: canvas,
             child: ExtendedRepaintBoundary(
               key: boundary,
-              child: Stack(
-                children: [
-                  const Positioned.fill(
-                    child: RepaintBoundary(
-                      child: CustomPaint(painter: _Pattern()),
+              child: (around ?? (child) => child)(
+                Stack(
+                  children: [
+                    const Positioned.fill(
+                      child: RepaintBoundary(
+                        child: CustomPaint(painter: _Pattern()),
+                      ),
                     ),
-                  ),
-                  if (above != null) Center(child: above),
-                ],
+                    if (above != null) Center(child: above),
+                  ],
+                ),
               ),
             ),
           ),
@@ -265,6 +285,7 @@ void main() {
     Widget glass, {
     double opacity = 1,
     double pixelRatio = 1,
+    double tolerance = 3,
   }) async {
     await pump(tester, null);
     final source = await capture(tester, pixelRatio: pixelRatio);
@@ -279,7 +300,7 @@ void main() {
     );
     expect(result.count, greaterThan(300));
     expect(result.untouched, greaterThan(9));
-    expect(result.formula, lessThan(3));
+    expect(result.formula, lessThan(tolerance));
   }
 
   group(LayerGlassBox, () {
@@ -366,6 +387,42 @@ void main() {
         expect(after.dy - before.dy, closeTo(0, 0.01));
       });
 
+      testWidgets('with the picture around it that its edges show', (
+        tester,
+      ) async {
+        await pump(tester, LayerGlassBox(enabled: true, child: text()));
+        await locate(tester);
+
+        final painted = tester.renderObject<RenderBox>(
+          find.descendant(
+            of: find.byType(RoundedBackgroundText),
+            matching: find.byType(CustomPaint),
+          ),
+        );
+        const glass = _Glass.glass;
+        final reach =
+            glass.refraction.abs() * (1 + glass.dispersion) + glass.blur;
+        final shape = Offset.zero & painted.size;
+        expect(located!.clip.width, greaterThan(shape.width + reach * 2));
+        expect(located!.clip.height, greaterThan(shape.height + reach * 2));
+      });
+
+      testWidgets('as far as nothing clips it', (tester) async {
+        Widget clipped(double share) => LayerGlassBox(
+          enabled: true,
+          child: ClipRect(clipper: _LeftShare(share), child: text()),
+        );
+        await pump(tester, clipped(0.5));
+        await locate(tester);
+        final width = tester.getSize(find.byType(RoundedBackgroundText)).width;
+        expect(located!.clip.right, closeTo(width / 2, 1));
+
+        // One that reveals nothing yet, such as a wipe that starts.
+        located = null;
+        await pump(tester, clipped(0));
+        expect(located, isNull);
+      });
+
       testWidgets(
         'but none in a text that is not glass, hidden or turned off',
         (tester) async {
@@ -430,12 +487,70 @@ void main() {
         );
       });
 
+      testWidgets('through a text between two pixels', (tester) async {
+        await expectGlass(
+          tester,
+          Transform.translate(
+            offset: const Offset(0.4, 0.3),
+            child: LayerGlassBox(enabled: true, child: text()),
+          ),
+          // The map lies between the pixels as well, which softens it.
+          tolerance: 4,
+        );
+      });
+
       testWidgets('in an image larger than the screen', (tester) async {
         await expectGlass(
           tester,
           LayerGlassBox(enabled: true, child: text()),
           pixelRatio: 2,
         );
+      });
+
+      testWidgets('in a layer as large as the screen', (tester) async {
+        // Faded as little as takes a layer.
+        Widget faded(Widget child) => Opacity(opacity: 0.996, child: child);
+        await pump(tester, null, around: faded);
+        final source = await capture(tester);
+        await pump(
+          tester,
+          LayerGlassBox(enabled: true, child: text()),
+          around: faded,
+        );
+        final result = await compare(
+          tester,
+          source: source,
+          shown: await capture(tester),
+        );
+
+        expect(result.count, greaterThan(300));
+        expect(result.untouched, greaterThan(9));
+        expect(result.formula, lessThan(3));
+      });
+
+      testWidgets('but not in a layer smaller than the screen', (tester) async {
+        // The filter reads that layer, and where it lies is unknown to it.
+        Widget dialog(Widget child) => Padding(
+          padding: const EdgeInsets.fromLTRB(37, 13, 11, 29),
+          child: ClipRect(child: Opacity(opacity: 0.996, child: child)),
+        );
+        await pump(tester, null, around: dialog);
+        final source = await capture(tester);
+        await pump(
+          tester,
+          LayerGlassBox(enabled: true, child: text()),
+          around: dialog,
+        );
+        final shown = await capture(tester);
+
+        var most = 0;
+        for (var i = 0; i < source.data.lengthInBytes; i++) {
+          most = math.max(
+            most,
+            (source.data.getUint8(i) - shown.data.getUint8(i)).abs(),
+          );
+        }
+        expect(most, lessThan(3));
       });
 
       testWidgets('only inside a mask', (tester) async {

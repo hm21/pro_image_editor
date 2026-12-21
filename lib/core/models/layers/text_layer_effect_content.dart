@@ -6,7 +6,8 @@ import 'package:flutter/painting.dart';
 ///
 /// A letter is a grapheme cluster, or a word of a script whose letters join,
 /// such as Arabic, which is only shaped right when it is drawn whole. Spaces
-/// draw nothing and are no letters, unless they carry an underline.
+/// draw nothing and are no letters, unless the text has an underline or a
+/// background they carry on.
 @immutable
 class TextLayerEffectLetter {
   /// Creates a letter.

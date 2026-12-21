@@ -205,6 +205,11 @@ class ScaledTextLines {
     return segments;
   }
 
+  /// Whether [text] is made of emoji alone.
+  static bool isEmojiText(String text) =>
+      text.isNotEmpty &&
+      segments(text, 0, text.length).every((segment) => segment.isEmoji);
+
   static int _codePointAt(String text, int index) {
     final unit = text.codeUnitAt(index);
     if (unit >= 0xD800 && unit <= 0xDBFF && index + 1 < text.length) {
@@ -278,6 +283,15 @@ class ScaledTextRun {
     if (replacement != null) {
       if (replacement.isEmpty) return (run: null, failed: false);
       slice = _withText(slice as TextSpan, replacement);
+    } else if (slice.toPlainText().trim().isEmpty) {
+      // A paragraph leaves out what the spaces it ends with draw, such as
+      // their underline, so something without a width follows them.
+      slice = TextSpan(
+        children: [
+          slice,
+          const TextSpan(text: _wordJoiner),
+        ],
+      );
     }
     final content = slice;
     final realBoxes =
@@ -287,10 +301,17 @@ class ScaledTextRun {
         );
     if (realBoxes.isEmpty) return (run: null, failed: false);
 
+    // A part that runs one way is set that way, whatever the text around it
+    // does: on their own, brackets take the direction of the paragraph.
+    final direction = realBoxes.first.direction;
+    final textDirection = realBoxes.every((box) => box.direction == direction)
+        ? direction
+        : source.textDirection;
+
     TextPainter layout(Shader? shader) {
       return TextPainter(
         text: _shrink(content, scale, shader: shader, isRoot: true),
-        textDirection: source.textDirection,
+        textDirection: textDirection,
         textScaler: source.textScaler,
         locale: source.locale,
         textHeightBehavior: source.textHeightBehavior,
@@ -349,6 +370,9 @@ class ScaledTextRun {
       failed: false,
     );
   }
+
+  /// A character that draws nothing and takes no room.
+  static const String _wordJoiner = '\u2060';
 
   /// The run laid out in the smaller font.
   final TextPainter painter;

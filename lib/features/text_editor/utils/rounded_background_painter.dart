@@ -2,7 +2,6 @@ import 'dart:math';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '/core/models/layers/text_layer_effect.dart';
@@ -49,6 +48,7 @@ class RoundedBackgroundTextPainter extends CustomPainter {
     this.effectPaint,
     this.pieces = const [],
     this.createLetters,
+    this.lettersKey,
   });
 
   /// Callback function triggered with the result of a hit test on the text
@@ -157,8 +157,54 @@ class RoundedBackgroundTextPainter extends CustomPainter {
   /// cannot be taken apart. Called once, when the effect first asks for them.
   final Map<TextPainter, CurvedTextRuns> Function()? createLetters;
 
+  /// What the letters of [createLetters] are made of, or `null` to never share
+  /// them. A painter that takes over from one with an equal key takes its
+  /// letters as well while they stand in the same places, so a look that moves
+  /// the letters of a text copies them once rather than for every frame.
+  final Object? lettersKey;
+
   /// The letters [createLetters] copied, see [disposeLetters].
   Map<TextPainter, CurvedTextRuns>? _letters;
+
+  /// The passes the letters are copied from, in a fixed order.
+  List<TextPainter> get _passes => [
+    painter,
+    ?outlinePainter,
+    ...silhouettePainters,
+  ];
+
+  bool _standsAs(RoundedBackgroundTextPainter old) {
+    if (pieces.length != old.pieces.length) return false;
+    for (final (index, piece) in pieces.indexed) {
+      final other = old.pieces[index];
+      if (piece.start != other.start ||
+          piece.rect != other.rect ||
+          piece.line.baseline != other.line.baseline) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /// The letters copied so far, or `null` before an effect asked for them.
+  @visibleForTesting
+  Map<TextPainter, CurvedTextRuns>? get copiedLetters => _letters;
+
+  /// Takes the letters [old] copied when they are those of this text.
+  void _takeLetters(RoundedBackgroundTextPainter old) {
+    final letters = old._letters;
+    if (_letters != null ||
+        letters == null ||
+        lettersKey == null ||
+        lettersKey != old.lettersKey ||
+        !_standsAs(old)) {
+      return;
+    }
+    _letters = {
+      for (final (index, pass) in old._passes.indexed)
+        _passes[index]: letters[pass]!,
+    };
+  }
 
   /// Releases the letters copied for an effect, except those [curvedText]
   /// holds as well.
@@ -809,6 +855,7 @@ class RoundedBackgroundTextPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant RoundedBackgroundTextPainter oldDelegate) {
+    _takeLetters(oldDelegate);
     final changed =
         oldDelegate.backgroundColor != backgroundColor ||
         oldDelegate.painter.width != painter.width ||
@@ -1055,14 +1102,21 @@ class _PainterContent extends TextLayerEffectContent {
       Offset offset, {
       bool? emoji,
     }) {
+      bool showsEmoji(TextCurvePiece piece) {
+        final replacement = replace?.call(letters[piece.start]!);
+        return replacement == null
+            ? piece.isEmoji
+            : ScaledTextLines.isEmojiText(replacement);
+      }
+
       runs[textPainter]?.paint(
         canvas,
         offset,
         where == null && emoji == null
             ? null
             : (piece) =>
-                  (emoji == null || piece.isEmoji == emoji) &&
-                  (where?.call(letters[piece.start]!) ?? true),
+                  (where?.call(letters[piece.start]!) ?? true) &&
+                  (emoji == null || showsEmoji(piece) == emoji),
         place == null
             ? null
             : (canvas, piece) {

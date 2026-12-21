@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pro_image_editor/pro_image_editor.dart';
+import 'package:pro_image_editor/shared/services/shader_manager.dart';
 import 'package:pro_image_editor/shared/widgets/layer/widgets/layer_repaint_boundary.dart';
 import 'package:pro_image_editor/shared/widgets/layer/widgets/layer_widget_censor_item.dart';
 
@@ -20,6 +21,22 @@ class _GlassLook extends CustomTextLayerEffect {
   @override
   TextLayerGlass? glassFor(TextLayerEffect effect, double fontSize) =>
       TextLayerGlass(refraction: -fontSize / 5, bevel: fontSize / 24);
+}
+
+/// Letters cut from glass that the look draws itself, with a shadow a whole
+/// line below them.
+class _ShadowedGlassLook extends _GlassLook {
+  const _ShadowedGlassLook();
+
+  @override
+  String get id => 'capture-shadowed-glass';
+
+  @override
+  bool get paintsText => true;
+
+  @override
+  List<Shadow> shadowsAt(TextLayerEffect effect, double fontSize, int frame) =>
+      [Shadow(color: const Color(0xFF000000), offset: Offset(0, fontSize))];
 }
 
 void main() {
@@ -226,8 +243,23 @@ void main() {
     });
 
     group('of a text cut from glass', () {
-      setUp(() => TextLayerEffect.registerCustom(const _GlassLook()));
-      tearDown(() => TextLayerEffect.unregisterCustom('capture-glass'));
+      setUp(() {
+        TextLayerEffect.registerCustom(const _GlassLook());
+        TextLayerEffect.registerCustom(const _ShadowedGlassLook());
+      });
+      tearDown(() {
+        TextLayerEffect.unregisterCustom('capture-glass');
+        TextLayerEffect.unregisterCustom('capture-shadowed-glass');
+      });
+
+      // The tests of a package find its shader under another path than an app.
+      setUpAll(() async {
+        ShaderManager.instance.programs[ShaderMode.glass] =
+            await ui.FragmentProgram.fromAsset('lib/shared/shaders/glass.frag');
+      });
+      tearDownAll(
+        () => ShaderManager.instance.programs.remove(ShaderMode.glass),
+      );
 
       const effect = TextLayerEffect.custom('capture-glass');
 
@@ -293,6 +325,77 @@ void main() {
           expect(map.cover, 255);
           expect(map.height, greaterThan(200));
           expect(map.corner, 0);
+        });
+      });
+
+      testWidgets('leaves the shadow of the letters out of the glass', (
+        tester,
+      ) async {
+        await tester.runAsync(() async {
+          final plain = await export(
+            tester,
+            TextLayer(text: 'HO', effect: effect),
+          );
+          final shadowed = await export(
+            tester,
+            TextLayer(
+              text: 'HO',
+              effect: const TextLayerEffect.custom('capture-shadowed-glass'),
+            ),
+          );
+
+          Future<int> covered(ExportedLayer layer) async {
+            final codec = await ui.instantiateImageCodec(
+              layer.glass!.map.bytes,
+            );
+            final image = (await codec.getNextFrame()).image;
+            final data = (await image.toByteData())!;
+            var count = 0;
+            for (var i = 0; i < data.lengthInBytes; i += 4) {
+              if (data.getUint8(i) > 127) count++;
+            }
+            return count;
+          }
+
+          // The shadow makes the layer taller, not the glass.
+          expect(
+            shadowed.logicalSize.height,
+            greaterThan(plain.logicalSize.height * 1.5),
+          );
+          final letters = await covered(plain);
+          expect(letters, greaterThan(100));
+          expect(await covered(shadowed), closeTo(letters, letters * 0.03));
+        });
+      });
+
+      testWidgets('ends with the rounding of its edges inside', (tester) async {
+        await tester.runAsync(() async {
+          final exported = await export(
+            tester,
+            TextLayer(text: 'HO', effect: effect),
+          );
+
+          final codec = await ui.instantiateImageCodec(
+            exported.glass!.map.bytes,
+          );
+          final image = (await codec.getNextFrame()).image;
+          final data = (await image.toByteData())!;
+          var thickest = 0;
+          for (var y = 0; y < image.height; y++) {
+            for (var x = 0; x < image.width; x++) {
+              final isEdge =
+                  x == 0 ||
+                  y == 0 ||
+                  x == image.width - 1 ||
+                  y == image.height - 1;
+              if (!isEdge) continue;
+              thickest = math.max(
+                thickest,
+                data.getUint8((y * image.width + x) * 4 + 1),
+              );
+            }
+          }
+          expect(thickest, lessThan(4));
         });
       });
 

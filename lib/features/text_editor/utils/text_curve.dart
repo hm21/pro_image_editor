@@ -220,7 +220,7 @@ class TextCurvePiece {
   /// Splits the lines [painter] laid out into pieces.
   ///
   /// Spaces draw nothing and are left out, unless [keepSpaces] keeps them
-  /// for a decoration they draw, such as an underline.
+  /// for what they do draw, such as an underline or a background.
   static List<TextCurvePiece> split(
     TextPainter painter, {
     required bool keepSpaces,
@@ -268,11 +268,6 @@ class TextCurvePiece {
           left = min(left, box.left);
           right = max(right, box.right);
         }
-        final segments = ScaledTextLines.segments(
-          plainText,
-          range.start,
-          range.end,
-        );
         pieces.add(
           TextCurvePiece._(
             start: range.start,
@@ -285,7 +280,9 @@ class TextCurvePiece {
               right,
               metrics.baseline + metrics.descent,
             ),
-            isEmoji: segments.every((segment) => segment.isEmoji),
+            isEmoji: ScaledTextLines.isEmojiText(
+              plainText.substring(range.start, range.end),
+            ),
           ),
         );
       }
@@ -342,13 +339,16 @@ class CurvedTextRuns {
     ScaledTextRun? createRun(TextCurvePiece piece, {String? replacement}) {
       if (text == null) return null;
       final pivot = piece.pivot;
+      final isEmoji = replacement == null
+          ? piece.isEmoji
+          : ScaledTextLines.isEmojiText(replacement);
       return ScaledTextRun.create(
         source: source,
         text: text,
         start: piece.start,
         end: piece.end,
         line: piece.line,
-        scale: piece.isEmoji ? emojiScale : scale,
+        scale: isEmoji ? emojiScale : scale,
         gradient: gradient,
         gradientBounds: gradientBounds,
         fromGradientSpace: curve == null

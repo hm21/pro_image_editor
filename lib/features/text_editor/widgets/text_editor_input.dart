@@ -318,7 +318,7 @@ class _TextEditorInputState extends State<TextEditorInput>
             ),
             outlineWidth: outline.width,
             outlineColor: outline.color,
-            effectPaint: effect != null && effect.paintsText
+            effectPaint: effect != null && (effect.paintsText || effect.isGlass)
                 ? TextLayerEffectPaint(
                     effect: effect,
                     fontSize: widget.textFontSize,

@@ -308,7 +308,7 @@ class LayerWidgetTextItem extends StatefulWidget {
       reserveEffectSpace: true,
       visibleLength: revealedLength,
       effectSlices: effect?.slicesAt(renderedFontSize, effectFrame) ?? const [],
-      effectPaint: effect != null && effect.paintsText
+      effectPaint: effect != null && (effect.paintsText || effect.isGlass)
           ? TextLayerEffectPaint(
               effect: effect,
               fontSize: renderedFontSize,
@@ -516,7 +516,7 @@ class _LayerWidgetTextItemState extends State<LayerWidgetTextItem> {
           ) ??
           session.gradient,
       curvature: session.curvature,
-      effectPaint: effect != null && effect.paintsText
+      effectPaint: effect != null && (effect.paintsText || effect.isGlass)
           ? TextLayerEffectPaint(
               effect: effect,
               fontSize: fontSize,

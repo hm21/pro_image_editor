@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:pro_image_editor/features/text_editor/utils/rounded_background_painter.dart';
 import 'package:pro_image_editor/pro_image_editor.dart';
 
 void main() {
@@ -27,6 +28,7 @@ void main() {
     double curvature = 0,
     int? visibleLength,
     TextGradient? gradient,
+    int frame = 0,
   }) => RoundedBackgroundText(
     text,
     style: style,
@@ -41,7 +43,11 @@ void main() {
     gradient: gradient,
     effectPaint: effect == null
         ? null
-        : TextLayerEffectPaint(effect: effect, fontSize: fontSize, frame: 0),
+        : TextLayerEffectPaint(
+            effect: effect,
+            fontSize: fontSize,
+            frame: frame,
+          ),
   );
 
   /// The pixels of [text], as RGBA.
@@ -335,6 +341,118 @@ void main() {
           expect(pixelsIn(bytes, green), greaterThan(300));
           expect(pixelsIn(bytes, red), greaterThan(300));
           expect(pixelsIn(bytes, const Color(0xFF000000)), 0);
+        }
+      });
+
+      testWidgets('fills a letter that stands in for an emoji', (tester) async {
+        const green = Color(0xFF00FF00);
+        parts.draw = (canvas, content) => content.paintLetters(
+          canvas,
+          replace: (letter) => 'H',
+          fillColor: green,
+        );
+        final bytes = await pixels(tester, buildText('\u{1F600}'));
+
+        expect(pixelsIn(bytes, green), greaterThan(300));
+        expect(pixelsIn(bytes, white), 0);
+      });
+
+      testWidgets('draws what spaces carry on', (tester) async {
+        for (final style in [
+          const TextStyle(
+            fontSize: fontSize,
+            color: white,
+            decoration: TextDecoration.underline,
+            decorationThickness: 3,
+          ),
+          TextStyle(
+            fontSize: fontSize,
+            color: white,
+            background: Paint()..color = red,
+          ),
+        ]) {
+          parts.draw = null;
+          final whole = await pixels(tester, buildText('H  H', style: style));
+          parts.draw = (canvas, content) => content.paintLetters(canvas);
+          final letters = await pixels(tester, buildText('H  H', style: style));
+
+          /// The rows that show anything in the middle of the gap.
+          int rowsInGap(Uint8List bytes) {
+            final gap = parts.content!.lines.single.center.dx.round();
+            final width = canvasSize.width.toInt();
+            var rows = 0;
+            for (var y = 0; y < canvasSize.height; y++) {
+              if (bytes[(y * width + gap) * 4 + 3] >= 40) rows++;
+            }
+            return rows;
+          }
+
+          expect(rowsInGap(whole), greaterThan(0));
+          expect(rowsInGap(letters), closeTo(rowsInGap(whole), 1));
+        }
+      });
+
+      testWidgets('copies the letters once for every frame of a look', (
+        tester,
+      ) async {
+        parts.draw = (canvas, content) => content.paintLetters(canvas);
+
+        /// The copies the text on screen draws, one per pass.
+        Future<List<Object>> copies(RoundedBackgroundText text) async {
+          await tester.pumpWidget(
+            Directionality(textDirection: TextDirection.ltr, child: text),
+          );
+          final paint = tester.widget<CustomPaint>(
+            find.descendant(
+              of: find.byType(RoundedBackgroundText),
+              matching: find.byType(CustomPaint),
+            ),
+          );
+          return (paint.painter! as RoundedBackgroundTextPainter)
+              .copiedLetters!
+              .values
+              .toList();
+        }
+
+        RoundedBackgroundText at(
+          int frame, {
+          String text = 'Hello',
+          Color color = white,
+          double shadow = 1,
+          double outlineWidth = 2,
+          int? visibleLength,
+          TextGradient? gradient,
+        }) => buildText(
+          text,
+          frame: frame,
+          style: TextStyle(
+            fontSize: fontSize,
+            color: color,
+            shadows: [Shadow(offset: Offset(shadow, shadow))],
+          ),
+          outlineWidth: outlineWidth,
+          visibleLength: visibleLength,
+          gradient: gradient,
+        );
+
+        final first = await copies(at(0));
+        // The fill, the outline, and the two that cast the shadow.
+        expect(first, hasLength(4));
+        // Shadows may move without the letters.
+        final second = await copies(at(1, shadow: 3));
+        for (final (index, copy) in second.indexed) {
+          expect(copy, same(first[index]));
+        }
+
+        for (final changed in [
+          at(2, text: 'Hallo'),
+          at(2, color: red),
+          at(2, outlineWidth: 4),
+          at(2, visibleLength: 2),
+          at(2, gradient: const TextGradient(colors: [white, red])),
+        ]) {
+          expect((await copies(changed)).first, isNot(same(first.first)));
+          expect((await copies(at(3))).first, isNot(same(first.first)));
         }
       });
 

@@ -602,7 +602,14 @@ class TextLayerEffect {
   /// outline, so every frame of the loop has the same size.
   Offset reachFor(double fontSize, {List<Shadow> shadows = const []}) {
     if (type == TextLayerEffectType.custom) {
-      return custom?.reachFor(this, fontSize, shadows: shadows) ?? Offset.zero;
+      final own =
+          custom?.reachFor(this, fontSize, shadows: shadows) ?? Offset.zero;
+      final glass = glassFor(fontSize);
+      if (glass == null) return own;
+      // The rounded edges of glass fade out within three sigma, and an export
+      // needs them whole.
+      final edge = glass.bevel * 3;
+      return Offset(math.max(own.dx.abs(), edge), math.max(own.dy.abs(), edge));
     }
     if (type != TextLayerEffectType.glitch) return Offset.zero;
     final k = intensity.clamp(0.0, 1.0);

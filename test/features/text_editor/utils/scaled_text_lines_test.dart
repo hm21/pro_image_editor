@@ -358,4 +358,41 @@ void main() {
       }
     });
   });
+
+  group(ScaledTextRun, () {
+    /// The direction the copy of the first [part] in [text] is set in.
+    TextDirection? directionOf(String text, String part) {
+      final span = TextSpan(text: text, style: const TextStyle(fontSize: 40));
+      final source = TextPainter(text: span, textDirection: TextDirection.ltr)
+        ..layout();
+      addTearDown(source.dispose);
+      final start = text.indexOf(part);
+      final (:run, :failed) = ScaledTextRun.create(
+        source: source,
+        text: span,
+        start: start,
+        end: start + part.length,
+        line: source.computeLineMetrics().single,
+        scale: 1,
+        gradient: null,
+        gradientBounds: null,
+      );
+      expect(failed, isFalse);
+      addTearDown(run!.painter.dispose);
+      return run.painter.textDirection;
+    }
+
+    test('sets a part the way it runs, so its brackets face as they did', () {
+      const text = 'a \u05D0 (\u05D1) \u05D2 (b)';
+
+      expect(directionOf(text, '('), TextDirection.rtl);
+      expect(directionOf('a (b)', '('), TextDirection.ltr);
+    });
+
+    test('keeps the order of a part that runs both ways', () {
+      const text = '\u05D0\u05D1 ab';
+
+      expect(directionOf(text, text), TextDirection.ltr);
+    });
+  });
 }

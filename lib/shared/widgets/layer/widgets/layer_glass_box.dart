@@ -24,7 +24,9 @@ import 'layer_mask_box.dart';
 /// glass follow whatever moves, turns, scales, fades or masks it in between.
 ///
 /// The glass stays flat, and the look alone shows, where the renderer does not
-/// support filters with a shader, and while the text is in flight in a hero.
+/// support filters with a shader, while the text is in flight in a hero, and
+/// while something above the box paints it into a layer smaller than the
+/// screen, such as an [Opacity] around a dialog.
 class LayerGlassBox extends SingleChildRenderObjectWidget {
   /// Creates a [LayerGlassBox].
   const LayerGlassBox({super.key, required this.enabled, super.child});
@@ -51,6 +53,7 @@ class LayerGlassPlacement {
   /// Creates a placement from its values.
   const LayerGlassPlacement({
     required this.toMap,
+    required this.scale,
     required this.glass,
     required this.opacity,
     required this.targetSize,
@@ -79,6 +82,7 @@ class LayerGlassPlacement {
     if (m == null) return null;
     return LayerGlassPlacement(
       toMap: [m[0], m[4], m[12], m[1], m[5], m[13]],
+      scale: scale,
       glass: glass.scaled(scale),
       opacity: opacity,
       targetSize: targetSize,
@@ -88,6 +92,9 @@ class LayerGlassPlacement {
   /// The two rows of the map from the pixels of the target to the unit square
   /// of the glass map.
   final List<double> toMap;
+
+  /// How many pixels of the target a pixel of the text takes.
+  final double scale;
 
   /// The glass in the pixels of the target.
   final TextLayerGlass glass;
@@ -125,13 +132,14 @@ class LayerGlassPlacement {
   bool operator ==(Object other) =>
       other is LayerGlassPlacement &&
       listEquals(other.toMap, toMap) &&
+      other.scale == scale &&
       other.glass == glass &&
       other.opacity == opacity &&
       other.targetSize == targetSize;
 
   @override
   int get hashCode =>
-      Object.hash(Object.hashAll(toMap), glass, opacity, targetSize);
+      Object.hash(Object.hashAll(toMap), scale, glass, opacity, targetSize);
 }
 
 /// The render object of a [LayerGlassBox].
@@ -219,13 +227,14 @@ class RenderLayerGlassBox extends RenderProxyBox {
     );
   }
 
-  /// The text cut from glass in the box, with the mask and the opacity it
-  /// shows through, or `null` when there is none to see.
+  /// The text cut from glass in the box, with the mask, the clips and the
+  /// opacity it shows through, or `null` when there is none to see.
   _GlassText? _findText() {
     _GlassText? visit(
       RenderObject node,
       double opacity,
       RenderLayerMaskBox? mask,
+      Rect? clip,
     ) {
       switch (node) {
         case RenderInvisibleButPainted() || RenderOffstage(offstage: true):
@@ -247,15 +256,43 @@ class RenderLayerGlassBox extends RenderProxyBox {
             glass: glass,
             opacity: opacity,
             mask: mask,
+            clip: clip,
           );
       }
       _GlassText? found;
-      node.visitChildren((child) => found ??= visit(child, opacity, mask));
+      node.visitChildren((child) {
+        if (found != null) return;
+        var shown = clip;
+        if (_clipOf(node, child) case final own?) {
+          final rect = MatrixUtils.transformRect(
+            node.getTransformTo(this),
+            own,
+          );
+          shown = shown?.intersect(rect) ?? rect;
+        }
+        found = visit(child, opacity, mask, shown);
+      });
       return found;
     }
 
     final child = this.child;
-    return child == null ? null : visit(child, 1, null);
+    return child == null ? null : visit(child, 1, null, null);
+  }
+
+  /// The box around what [node] shows of [child], or `null` when it does not
+  /// clip it. A clipper tells its own box only in [CustomClipper.getClip].
+  static Rect? _clipOf(RenderObject node, RenderObject child) {
+    return switch (node) {
+      RenderClipRect(:final clipper?, clipBehavior: != Clip.none) =>
+        clipper.getClip(node.size),
+      RenderClipOval(:final clipper?, clipBehavior: != Clip.none) =>
+        clipper.getClip(node.size),
+      RenderClipRRect(:final clipper?, clipBehavior: != Clip.none) =>
+        clipper.getClip(node.size).outerRect,
+      RenderClipPath(:final clipper?, clipBehavior: != Clip.none) =>
+        clipper.getClip(node.size).getBounds(),
+      _ => node.describeApproximatePaintClip(child),
+    };
   }
 
   /// The map from the coordinates of [box] to the pixels of what the scene
@@ -317,12 +354,51 @@ class RenderLayerGlassBox extends RenderProxyBox {
       targetSize: target.size,
     );
     if (placement == null) return null;
+    // With the picture the edges show, so it is painted again along with the
+    // glass when only a part of the screen is.
+    final reach =
+        text.glass.refraction.abs() * (1 + text.glass.dispersion) +
+        text.glass.blur;
+    var clip = MatrixUtils.transformRect(
+      text.box.getTransformTo(this),
+      bounds.inflate(reach),
+    );
+    if (text.clip case final shown?) clip = clip.intersect(shown);
+    if (clip.isEmpty) return null;
     return _LocatedGlass(
       text: text,
       bounds: bounds,
       placement: placement,
-      scale: placement.glass.bevel / text.glass.bevel,
-      clip: MatrixUtils.transformRect(text.box.getTransformTo(this), bounds),
+      clip: _snapToPixels(clip),
+    );
+  }
+
+  /// [clip] grown to whole pixels of the target.
+  ///
+  /// The renderer places what a filter draws at the corner of the clip, so one
+  /// between two pixels would show the picture blurred and shifted. A box that
+  /// is turned has no such corner.
+  Rect _snapToPixels(Rect clip) {
+    final toTarget = _targetOf(this)?.transform;
+    if (toTarget == null) return clip;
+    final m = toTarget.storage;
+    bool isZero(double value) => value.abs() < 1e-6;
+    final isUpright = isZero(m[1]) && isZero(m[4]);
+    final isQuarterTurn = isZero(m[0]) && isZero(m[5]);
+    if (!isUpright && !isQuarterTurn) return clip;
+    final toBox = Matrix4.tryInvert(toTarget);
+    if (toBox == null) return clip;
+    final pixels = MatrixUtils.transformRect(toTarget, clip);
+    // What is a pixel edge but for rounding stays one.
+    const slack = 1e-3;
+    return MatrixUtils.transformRect(
+      toBox,
+      Rect.fromLTRB(
+        (pixels.left + slack).floorToDouble(),
+        (pixels.top + slack).floorToDouble(),
+        (pixels.right - slack).ceilToDouble(),
+        (pixels.bottom - slack).ceilToDouble(),
+      ),
     );
   }
 
@@ -363,7 +439,7 @@ class RenderLayerGlassBox extends RenderProxyBox {
       maskSize: text.mask?.size,
     );
     final longest = located.bounds.longestSide;
-    final needed = math.min(located.scale, maxMapSide / longest);
+    final needed = math.min(located.placement.scale, maxMapSide / longest);
     final sameText = key == _mapKey;
     if (_map != null &&
         sameText &&
@@ -440,6 +516,7 @@ class _GlassText {
     required this.glass,
     required this.opacity,
     required this.mask,
+    required this.clip,
   });
 
   final RenderBox box;
@@ -447,6 +524,10 @@ class _GlassText {
   final TextLayerGlass glass;
   final double opacity;
   final RenderLayerMaskBox? mask;
+
+  /// What the clips around the text leave of it, in the coordinates of the
+  /// glass box, or `null` when nothing clips it.
+  final Rect? clip;
 }
 
 class _LocatedGlass {
@@ -454,7 +535,6 @@ class _LocatedGlass {
     required this.text,
     required this.bounds,
     required this.placement,
-    required this.scale,
     required this.clip,
   });
 
@@ -465,10 +545,9 @@ class _LocatedGlass {
 
   final LayerGlassPlacement placement;
 
-  /// How many pixels of the target a pixel of the text takes.
-  final double scale;
-
-  /// The box around [bounds] in the coordinates of the glass box.
+  /// The part of the glass box to bend: the box around [bounds] and what the
+  /// glass shows from beyond it, as far as the text is not clipped, grown to
+  /// whole pixels.
   final Rect clip;
 }
 
