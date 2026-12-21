@@ -19,6 +19,7 @@ class ExportedLayer {
     this.drawOnBytes = const {},
     this.drawOnFrameRate = 30,
     this.effectFrames = const [],
+    this.glass,
   }) : boxSize = boxSize ?? logicalSize;
 
   /// The source layer that was exported.
@@ -91,6 +92,12 @@ class ExportedLayer {
   /// plays them in place of [frames], in a loop that starts at the layer's
   /// [Layer.startTime], each image showing for [effectFrameDuration].
   final List<Uint8List> effectFrames;
+
+  /// The glass the letters of a [TextLayer] are cut from (see
+  /// `TextLayerEffect.glassFor`), or `null` for any other layer. The images
+  /// of this layer hold only what the look draws on top of it: a renderer
+  /// that can bend the picture beneath the layer does so first.
+  final ExportedLayerGlass? glass;
 
   /// How long each image of [effectFrames] shows, or [Duration.zero] when
   /// there are none.
@@ -218,6 +225,30 @@ class ExportedTextState {
   String toString() =>
       'ExportedTextState(revealedLength: $revealedLength, '
       'highlightIndex: $highlightIndex)';
+}
+
+/// The glass of an [ExportedLayer], for a renderer that bends the picture
+/// beneath the layer.
+///
+/// In `pro_video_editor` it is an `ImageLayer` of its own beneath the layer's:
+/// placed, animated and timed like it, with the images of [map] and a
+/// `LayerGlass` of [glass].
+@immutable
+class ExportedLayerGlass {
+  /// Creates a glass from its [map].
+  const ExportedLayerGlass({required this.glass, required this.map});
+
+  /// How the glass bends the picture, in logical pixels of the exported
+  /// layer (see [ExportedLayer.logicalSize]).
+  final TextLayerGlass glass;
+
+  /// Where the glass is, exported like the layer itself: with its transforms,
+  /// its [Layer.opacity] and its [Layer.mask], and one image per part of the
+  /// text a reveal shows, which [ExportedLayer.frames] lays out in time.
+  ///
+  /// The images are opaque: red covers the picture with glass, green is how
+  /// thick it is, and black leaves the picture as it is.
+  final ExportedLayer map;
 }
 
 /// One image of an [ExportedLayer] and the time range it shows for.

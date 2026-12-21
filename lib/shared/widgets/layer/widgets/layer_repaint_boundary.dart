@@ -6,6 +6,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
+import '/core/models/layers/text_layer_glass.dart';
 import '/features/text_editor/utils/rounded_background_painter.dart';
 
 /// Renders a layer's untransformed content at [pixelRatio].
@@ -38,6 +39,12 @@ typedef LayerEffectFrameRenderer =
 typedef LayerPaintStateRenderer =
     Future<ui.Image> Function(double pixelRatio, double drawnFraction);
 
+/// Renders the map of a text cut from glass at [pixelRatio], with only the
+/// first [revealedLength] UTF-16 code units of its text there (all of it when
+/// it is `null`), see `ExportedLayerGlass.map`.
+typedef LayerGlassMapRenderer =
+    Future<ui.Image> Function(double pixelRatio, {int? revealedLength});
+
 /// The repaint boundary a layer's content paints into — what
 /// `Layer.captureAsPng` reads through `Layer.repaintBoundaryKey`.
 ///
@@ -68,6 +75,8 @@ class LayerRepaintBoundary extends RepaintBoundary {
     this.renderTextState,
     this.renderEffectFrame,
     this.renderPaintState,
+    this.glass,
+    this.renderGlassMap,
     this.captureOverflow = true,
   });
 
@@ -91,6 +100,13 @@ class LayerRepaintBoundary extends RepaintBoundary {
   /// Renders a paint layer with its strokes partly drawn, or `null` when the
   /// layer does not draw itself (`LayerAnimationType.drawOn`).
   final LayerPaintStateRenderer? renderPaintState;
+
+  /// The glass the letters of a text layer are cut from as it shows here, or
+  /// `null` when its look is not glass (see `TextLayerEffect.glassFor`).
+  final TextLayerGlass? glass;
+
+  /// Renders the map of [glass], or `null` without one.
+  final LayerGlassMapRenderer? renderGlassMap;
 
   /// Whether a capture includes the text a box shows past itself, see
   /// [RenderLayerRepaintBoundary.captureBounds].

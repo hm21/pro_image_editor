@@ -63,6 +63,8 @@ export 'features/paint_editor/paint_editor.dart';
 export 'features/sticker_editor/sticker_editor.dart';
 export 'features/text_editor/inline_text_edit_session.dart';
 export 'features/text_editor/text_editor.dart';
+export 'features/text_editor/widgets/rounded_background_text/rounded_background_text.dart'
+    show RoundedBackgroundText;
 export 'shared/services/content_recorder/utils/generate_high_quality_image.dart';
 
 /// Utils

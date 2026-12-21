@@ -49,6 +49,8 @@ export 'text_highlight.dart';
 export 'text_layer.dart';
 export 'text_layer_box.dart';
 export 'text_layer_effect.dart';
+export 'text_layer_effect_content.dart';
+export 'text_layer_glass.dart';
 export 'widget_layer.dart';
 
 /// Represents a layer with common properties for widgets.
@@ -797,6 +799,9 @@ class Layer {
   /// given, or a [PaintLayer] with its strokes drawn [drawnFraction] of the
   /// way, or a [TextLayer] with its effect at [effectFrame].
   ///
+  /// With [asGlassMap], captures the map of the glass a [TextLayer] is cut
+  /// from instead, see [ExportedLayerGlass.map].
+  ///
   /// Returns `null` when the layer is not mounted, or when a text or paint
   /// state is given for a layer that has none to render.
   Future<Uint8List?> _capture({
@@ -810,6 +815,7 @@ class Layer {
     int? revealedLength,
     double? drawnFraction,
     int? effectFrame,
+    bool asGlassMap = false,
   }) async {
     final context = repaintBoundaryKey.currentContext;
     if (context == null) return null;
@@ -843,7 +849,14 @@ class Layer {
         ? boundaryWidget
         : null;
     ui.Image rawImage;
-    if (drawnFraction != null) {
+    if (asGlassMap) {
+      final renderGlassMap = boundary?.renderGlassMap;
+      if (renderGlassMap == null) return null;
+      rawImage = await renderGlassMap(
+        effectivePixelRatio,
+        revealedLength: revealedLength,
+      );
+    } else if (drawnFraction != null) {
       final renderPaintState = boundary?.renderPaintState;
       if (renderPaintState == null) return null;
       rawImage = await renderPaintState(effectivePixelRatio, drawnFraction);
@@ -879,8 +892,9 @@ class Layer {
     // Every source above is unmasked — the canvas applies the mask outside
     // the boundary, and the renderers draw from the model — so it is baked in
     // here, before the image is turned, flipped or faded like the layer. A
-    // mask that changes over time is left to the renderer.
-    if (mask case final mask? when !mask.hasKeyframes) {
+    // mask that changes over time is left to the renderer. A map holds the
+    // mask already.
+    if (mask case final mask? when !mask.hasKeyframes && !asGlassMap) {
       final masked = await mask.applyTo(rawImage);
       rawImage.dispose();
       rawImage = masked;
@@ -914,8 +928,10 @@ class Layer {
     final double newH = w * sinR + h * cosR;
 
     final pictureRecorder = ui.PictureRecorder();
-    final canvas = Canvas(pictureRecorder, Rect.fromLTWH(0, 0, newW, newH))
-      ..translate(newW / 2, newH / 2);
+    final canvas = Canvas(pictureRecorder, Rect.fromLTWH(0, 0, newW, newH));
+    // A map is opaque, also in the corners a turned layer leaves free.
+    if (asGlassMap) canvas.drawColor(const Color(0xFF000000), BlendMode.src);
+    canvas.translate(newW / 2, newH / 2);
     if (needsTransform) {
       if (flipX) canvas.scale(-1, 1);
       if (flipY) canvas.scale(1, -1);
@@ -926,9 +942,19 @@ class Layer {
       ..drawImage(
         rawImage,
         Offset.zero,
-        Paint()
-          ..filterQuality = FilterQuality.high
-          ..color = Color.fromRGBO(0, 0, 0, bakedOpacity),
+        asGlassMap
+            // Less of the glass shows, but it stays as thick as it is.
+            ? (Paint()
+                ..filterQuality = FilterQuality.high
+                ..colorFilter = ColorFilter.matrix([
+                  ...[bakedOpacity, 0, 0, 0, 0],
+                  ...[0, 1, 0, 0, 0],
+                  ...[0, 0, 1, 0, 0],
+                  ...[0, 0, 0, 1, 0],
+                ]))
+            : (Paint()
+                ..filterQuality = FilterQuality.high
+                ..color = Color.fromRGBO(0, 0, 0, bakedOpacity)),
       );
 
     final picture = pictureRecorder.endRecording();
@@ -1004,7 +1030,8 @@ class Layer {
   /// [ExportedLayer.frames] lays those images out along the layer's time
   /// range. A [TextLayer] whose effect plays ([TextLayer.playsEffect]) is
   /// captured once per frame of the effect's loop, into
-  /// [ExportedLayer.effectFrames].
+  /// [ExportedLayer.effectFrames], and one whose letters are cut from glass
+  /// with the map of that glass, into [ExportedLayer.glass].
   ///
   /// [capturePixelRatio] decides the pixel ratio of each layer, see
   /// [captureAsPng]. It changes only the resolution of the images:
@@ -1149,11 +1176,89 @@ class Layer {
                   capturePixelRatio: capturePixelRatio,
                 )
               : const [],
+          glass: layer is TextLayer && (layer.effect?.isGlass ?? false)
+              ? await layer._captureGlass(
+                  pixelRatio: pixelRatio,
+                  basePixelRatio: basePixelRatio,
+                  applyTransforms: applyTransforms,
+                  format: format,
+                  recorder: recorder,
+                  capturePixelRatio: capturePixelRatio,
+                  logicalSize: logicalSizes[i],
+                  boxSize: boxSizes[i],
+                )
+              : null,
         ),
       );
     }
 
     return exported;
+  }
+
+  /// Captures the glass this text layer is cut from, once per part of its
+  /// text a reveal shows. `null` when a map cannot be captured.
+  Future<ExportedLayerGlass?> _captureGlass({
+    required double? pixelRatio,
+    required double? basePixelRatio,
+    required bool applyTransforms,
+    required ui.ImageByteFormat format,
+    required ContentRecorderController? recorder,
+    required LayerCapturePixelRatio? capturePixelRatio,
+    required Size logicalSize,
+    required Size boxSize,
+  }) async {
+    final layer = this;
+    final boundary = repaintBoundaryKey.currentWidget;
+    final glass = boundary is LayerRepaintBoundary ? boundary.glass : null;
+    if (layer is! TextLayer || glass == null) return null;
+
+    Future<Uint8List?> captureMap({int? revealedLength}) => _capture(
+      pixelRatio: pixelRatio,
+      basePixelRatio: basePixelRatio,
+      applyTransforms: applyTransforms,
+      format: format,
+      recorder: recorder,
+      capturePixelRatio: capturePixelRatio,
+      revealedLength: revealedLength,
+      asGlassMap: true,
+    );
+
+    final bytes = await captureMap();
+    if (bytes == null) return null;
+
+    // A highlight changes the color of the letters, not their shape, so the
+    // states that differ only in it share a map.
+    final byLength = <int, Uint8List>{};
+    final revealBytes = <ExportedTextState, Uint8List>{};
+    for (final state in _revealStates(layer)) {
+      final length = state.revealedLength!;
+      final map = byLength[length] ?? await captureMap(revealedLength: length);
+      if (map == null) return null;
+      revealBytes[state] = byLength[length] = map;
+    }
+    return ExportedLayerGlass(
+      glass: glass,
+      map: ExportedLayer(
+        layer: layer,
+        bytes: bytes,
+        logicalSize: logicalSize,
+        boxSize: boxSize,
+        revealBytes: revealBytes,
+      ),
+    );
+  }
+
+  /// The states a text reveal of [layer] shows only part of the text in.
+  static Set<ExportedTextState> _revealStates(TextLayer layer) {
+    if (!layer.animations.any((a) => a.isTextReveal)) return const {};
+    return {
+      for (final span in textLayerTimeline(
+        layer,
+        highlights: layer.highlights.any((h) => h.isValid),
+        reveals: true,
+      ))
+        if (span.state.revealedLength != null) span.state,
+    };
   }
 
   /// Captures this text layer once per frame of its effect's loop, in order.
@@ -1237,16 +1342,8 @@ class Layer {
     final layer = this;
     if (layer is! TextLayer) return const {};
 
-    final states = {
-      for (final span in textLayerTimeline(
-        layer,
-        highlights: layer.highlights.any((h) => h.isValid),
-        reveals: true,
-      ))
-        if (span.state.revealedLength != null) span.state,
-    };
     final captured = <ExportedTextState, Uint8List>{};
-    for (final state in states) {
+    for (final state in _revealStates(layer)) {
       final bytes = await _capture(
         pixelRatio: pixelRatio,
         basePixelRatio: basePixelRatio,
@@ -1298,6 +1395,8 @@ class Layer {
       isVideoEditor: false,
       configs: const ImageGenerationConfigs(
         outputFormat: OutputFormat.png,
+        // A PNG holds its colors apart from their opacity.
+        captureImageByteFormat: ui.ImageByteFormat.rawStraightRgba,
         processorConfigs: ProcessorConfigs(
           processorMode: ProcessorMode.minimum,
         ),

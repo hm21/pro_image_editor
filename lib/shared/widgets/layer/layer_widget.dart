@@ -30,6 +30,7 @@ import 'interaction_helper/layer_interaction_helper_widget.dart';
 import 'layer_timeline_visibility.dart';
 import 'widgets/invisible_but_painted.dart';
 import 'widgets/layer_blend_mode_box.dart';
+import 'widgets/layer_glass_box.dart';
 import 'widgets/layer_mask_box.dart';
 import 'widgets/layer_repaint_boundary.dart';
 import 'widgets/layer_widget_custom_item.dart';
@@ -435,6 +436,15 @@ class _LayerWidgetState extends State<LayerWidget>
       child: content,
     );
 
+    // Around the blending as well: the glass bends the canvas beneath the
+    // text, and the text is blended onto what the glass shows.
+    if (_layer case TextLayer(:final effect)) {
+      content = LayerGlassBox(
+        enabled: effect?.isGlass ?? false,
+        child: content,
+      );
+    }
+
     return Positioned(
       left: adjustedLeft,
       top: adjustedTop,
@@ -680,13 +690,15 @@ class _LayerContentItem extends StatelessWidget {
       int? highlightIndex,
       int? revealedLength,
       int? effectFrame,
+      bool asGlassMap = false,
+      LayerMask? glassMask,
     }) {
       final box =
           layer.repaintBoundaryKey.currentContext?.findRenderObject()
               as RenderBox?;
       return LayerWidgetTextItem.renderContent(
         context,
-        layer: timedText!,
+        layer: textLayer!,
         textEditorConfigs: textEditorConfigs,
         size: box?.size ?? Size.zero,
         pixelRatio: pixelRatio,
@@ -697,6 +709,8 @@ class _LayerContentItem extends StatelessWidget {
         highlightIndex: highlightIndex,
         revealedLength: revealedLength,
         effectFrame: effectFrame,
+        asGlassMap: asGlassMap,
+        glassMask: glassMask,
       );
     }
 
@@ -710,6 +724,14 @@ class _LayerContentItem extends StatelessWidget {
           paintEditorConfigs: paintEditorConfigs,
           drawnFraction: drawnFraction,
         );
+
+    final glass = textLayer == null
+        ? null
+        : LayerWidgetTextItem.glassOf(textLayer, textEditorConfigs);
+    // A mask that changes over time is left to the renderer, see
+    // `Layer.captureAsPng`.
+    final mask = layer.mask;
+    final glassMask = mask == null || mask.hasKeyframes ? null : mask;
 
     // The mask sits outside the boundary: a capture reads the boundary or a
     // renderer below and bakes the mask in itself (see `Layer.captureAsPng`),
@@ -742,6 +764,15 @@ class _LayerContentItem extends StatelessWidget {
             ? (pixelRatio, drawnFraction) =>
                   renderPaint(pixelRatio, drawnFraction: drawnFraction)
             : null,
+        glass: glass,
+        renderGlassMap: glass == null
+            ? null
+            : (pixelRatio, {revealedLength}) => renderText(
+                pixelRatio,
+                revealedLength: revealedLength,
+                asGlassMap: true,
+                glassMask: glassMask,
+              ),
         captureOverflow: layer.mask == null,
         child: content,
       ),

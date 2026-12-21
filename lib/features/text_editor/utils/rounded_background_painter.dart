@@ -6,6 +6,8 @@ import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '/core/models/layers/text_layer_effect.dart';
+import '/core/models/layers/text_layer_effect_content.dart';
+import '/core/models/layers/text_layer_glass.dart';
 import '../models/line_metrics_model.dart';
 import 'scaled_text_lines.dart';
 import 'text_curve.dart';
@@ -45,6 +47,8 @@ class RoundedBackgroundTextPainter extends CustomPainter {
     this.curvedBounds,
     this.slices = const [],
     this.effectPaint,
+    this.pieces = const [],
+    this.createLetters,
   });
 
   /// Callback function triggered with the result of a hit test on the text
@@ -142,6 +146,30 @@ class RoundedBackgroundTextPainter extends CustomPainter {
   /// The box around the glyphs placed on [curve], in its coordinates, which
   /// the shadows are drawn within.
   final Rect? curvedBounds;
+
+  /// The letters of the whole text, hidden ones included, for an
+  /// [effectPaint] that draws it from its parts; empty for a text that cannot
+  /// be taken apart.
+  final List<TextCurvePiece> pieces;
+
+  /// Copies the drawn letters of the text painters it holds, one by one, for
+  /// an [effectPaint] that draws them on their own; `null` for a text that
+  /// cannot be taken apart. Called once, when the effect first asks for them.
+  final Map<TextPainter, CurvedTextRuns> Function()? createLetters;
+
+  /// The letters [createLetters] copied, see [disposeLetters].
+  Map<TextPainter, CurvedTextRuns>? _letters;
+
+  /// Releases the letters copied for an effect, except those [curvedText]
+  /// holds as well.
+  void disposeLetters() {
+    final letters = _letters;
+    _letters = null;
+    if (letters == null || identical(letters, curvedText)) return;
+    for (final runs in letters.values) {
+      runs.dispose();
+    }
+  }
 
   /// Draws the glyphs of [textPainter] at [offset].
   void _paintText(Canvas canvas, TextPainter textPainter, Offset offset) {
@@ -594,6 +622,10 @@ class RoundedBackgroundTextPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final effectPaint = this.effectPaint;
+    if (effectPaint != null && effectPaint.effect.paintsContent) {
+      effectPaint.paintContent(canvas, size, _PainterContent(this));
+      return;
+    }
     if (effectPaint != null && effectPaint.effect.paintsText) {
       // The text moves the canvas to where it sits; the effect may draw it
       // again, or draw more, where it left the canvas.
@@ -606,6 +638,52 @@ class RoundedBackgroundTextPainter extends CustomPainter {
     }
     _paintSlices(canvas, size);
   }
+
+  /// Fills [canvas] with the map that tells where the text is glass, for the
+  /// shader that bends the picture beneath it: opaque black, the shape of the
+  /// letters in red and how thick they are in green, which is their shape
+  /// blurred by the bevel of [glass].
+  ///
+  /// [paintMask] draws the mask the text shows through. It cuts the glass off
+  /// without giving it an edge there.
+  void paintGlassMap(
+    Canvas canvas,
+    TextLayerGlass glass, {
+    void Function(Canvas canvas)? paintMask,
+  }) {
+    final content = _PainterContent(this);
+    Paint channel(Color color) => Paint()
+      ..colorFilter = ColorFilter.mode(color, BlendMode.srcIn)
+      ..blendMode = BlendMode.plus;
+
+    canvas
+      ..drawColor(const Color(0xFF000000), BlendMode.src)
+      ..saveLayer(null, channel(const Color(0xFFFF0000)));
+    content.paintGlyphs(canvas);
+    if (paintMask != null) {
+      canvas.saveLayer(null, Paint()..blendMode = BlendMode.dstIn);
+      paintMask(canvas);
+      canvas.restore();
+    }
+    canvas
+      ..restore()
+      ..saveLayer(
+        null,
+        channel(const Color(0xFF00FF00))
+          ..imageFilter = ui.ImageFilter.blur(
+            sigmaX: glass.bevel,
+            sigmaY: glass.bevel,
+            tileMode: TileMode.decal,
+          ),
+      );
+    content.paintGlyphs(canvas);
+    canvas.restore();
+  }
+
+  /// The part of the text of [size] that [paintGlassMap] draws anything in.
+  Rect glassBounds(Size size, TextLayerGlass glass) => (Offset.zero & size)
+      .expandToInclude(_PainterContent(this).bounds)
+      .inflate(glass.bevel * 3);
 
   /// Paints everything, in the bands of [slices] when there are any.
   void _paintSlices(Canvas canvas, Size size) {
@@ -671,7 +749,14 @@ class RoundedBackgroundTextPainter extends CustomPainter {
   /// silhouette of the outlined glyphs. The silhouette passes are merged in
   /// one layer first, so where they overlap a translucent shadow color is not
   /// applied twice.
-  void _paintSilhouetteShadows(Canvas canvas) {
+  ///
+  /// [paintSilhouette] draws one of the passes, moved by the offset it is
+  /// given; [_paintText] by default.
+  void _paintSilhouetteShadows(
+    Canvas canvas, [
+    void Function(Canvas canvas, TextPainter textPainter, Offset offset)?
+    paintSilhouette,
+  ]) {
     if (silhouetteShadows.isEmpty || silhouettePainters.isEmpty) return;
 
     // Glyphs may paint beyond the line boxes, e.g. with a `height` below 1 or
@@ -696,7 +781,7 @@ class RoundedBackgroundTextPainter extends CustomPainter {
               : null,
       );
       for (final silhouette in silhouettePainters) {
-        _paintText(canvas, silhouette, shadow.offset);
+        (paintSilhouette ?? _paintText)(canvas, silhouette, shadow.offset);
       }
       canvas.restore();
     }
@@ -811,5 +896,198 @@ class RoundedBackgroundTextPainter extends CustomPainter {
         Object.hashAllUnordered(curvedText.values) ^
         Object.hashAll(slices) ^
         effectPaint.hashCode;
+  }
+}
+
+/// The text a [RoundedBackgroundTextPainter] paints, taken apart for a look
+/// that draws it from its parts.
+class _PainterContent extends TextLayerEffectContent {
+  const _PainterContent(this._painter);
+
+  final RoundedBackgroundTextPainter _painter;
+
+  /// Where the text stands in the coordinates of the canvas.
+  Offset get _offset => _painter.hitBoxCorrectionOffset;
+
+  /// Runs [draw] with the canvas moved to the text, and cut to the box that
+  /// holds it as the text itself is.
+  void _drawText(Canvas canvas, VoidCallback draw) {
+    canvas.save();
+    final boxSize = _painter.boxSize;
+    if (boxSize != null && _painter.clipToBox) {
+      canvas.clipRect(Offset.zero & boxSize);
+    }
+    canvas.translate(_offset.dx, _offset.dy);
+    draw();
+    canvas.restore();
+  }
+
+  @override
+  void paintBackground(Canvas canvas) {
+    final paint = Paint()..color = _painter.backgroundColor;
+    if (_painter.boxSize case final boxSize?) {
+      canvas.drawRect(Offset.zero & boxSize, paint);
+      return;
+    }
+    final background = _painter._backgroundPath();
+    // Only the background of the whole text serves hit testing.
+    if (_painter.visibleLength == null) _painter._cachedPath = background;
+    canvas.drawPath(background.shift(_offset), paint);
+  }
+
+  @override
+  void paintShadows(Canvas canvas) =>
+      _drawText(canvas, () => _painter._paintSilhouetteShadows(canvas));
+
+  @override
+  void paintGlyphs(Canvas canvas) => _drawText(canvas, () {
+    if (_painter.outlinePainter case final outline?) {
+      _painter._paintText(canvas, outline, Offset.zero);
+    }
+    _painter._paintText(canvas, _painter.painter, Offset.zero);
+  });
+
+  @override
+  void paintFill(Canvas canvas) => _drawText(
+    canvas,
+    () => _painter._paintText(canvas, _painter.painter, Offset.zero),
+  );
+
+  @override
+  Rect get bounds {
+    if (_painter.curvedBounds case final bent?) return bent.shift(_offset);
+    Rect? bounds;
+    for (final line in _painter.painter.computeLineMetrics()) {
+      if (line.width <= 0) continue;
+      final rect = _lineRect(line);
+      bounds = bounds?.expandToInclude(rect) ?? rect;
+    }
+    return (bounds ?? Offset.zero & _painter.painter.size).shift(_offset);
+  }
+
+  static Rect _lineRect(ui.LineMetrics line) => Rect.fromLTWH(
+    line.left,
+    line.baseline - line.ascent,
+    line.width,
+    line.ascent + line.descent,
+  );
+
+  @override
+  List<Rect> get lines {
+    final helpers = [
+      for (final metrics in _painter.painter.computeLineMetrics())
+        LineMetricsModel(
+          metrics: metrics,
+          length: 1,
+          textAlign: _painter.textAlign,
+        ),
+    ];
+    if (_painter.visibleLength case final visible?) {
+      _painter._cutToVisible(helpers, visible);
+    }
+    return [
+      for (final line in helpers)
+        if (!line.isEmpty)
+          Rect.fromLTRB(
+            line.startX,
+            line.startY,
+            line.endX,
+            line.endY,
+          ).shift(_offset),
+    ];
+  }
+
+  @override
+  Path bend(Path path) {
+    final curve = _painter.curve;
+    if (curve == null) return path;
+    return curve.warp(path.shift(-_offset)).shift(_offset);
+  }
+
+  @override
+  List<TextLayerEffectLetter> get letters => [
+    for (var i = 0; i < _painter.pieces.length; i++) _letterAt(i),
+  ];
+
+  TextLayerEffectLetter _letterAt(int index) {
+    final piece = _painter.pieces[index];
+    return TextLayerEffectLetter(
+      index: index,
+      text: _painter.painter.plainText.substring(piece.start, piece.end),
+      rect: piece.rect.shift(_offset),
+      baseline: piece.line.baseline + _offset.dy,
+    );
+  }
+
+  @override
+  void paintLetters(
+    Canvas canvas, {
+    bool Function(TextLayerEffectLetter letter)? where,
+    void Function(Canvas canvas, TextLayerEffectLetter letter)? place,
+    String? Function(TextLayerEffectLetter letter)? replace,
+    Color? fillColor,
+  }) {
+    final recolor = fillColor == null
+        ? null
+        : (Paint()..colorFilter = ColorFilter.mode(fillColor, BlendMode.srcIn));
+    final runs = _painter._letters ??= _painter.createLetters?.call();
+    if (runs == null) {
+      paintShadows(canvas);
+      paintGlyphs(canvas);
+      if (recolor != null) {
+        canvas.saveLayer(null, recolor);
+        paintFill(canvas);
+        canvas.restore();
+      }
+      return;
+    }
+    // Keyed by where a piece starts, which is unique in the text.
+    final letters = {
+      for (final (index, piece) in _painter.pieces.indexed)
+        piece.start: _letterAt(index),
+    };
+
+    void paintPass(
+      Canvas canvas,
+      TextPainter textPainter,
+      Offset offset, {
+      bool? emoji,
+    }) {
+      runs[textPainter]?.paint(
+        canvas,
+        offset,
+        where == null && emoji == null
+            ? null
+            : (piece) =>
+                  (emoji == null || piece.isEmoji == emoji) &&
+                  (where?.call(letters[piece.start]!) ?? true),
+        place == null
+            ? null
+            : (canvas, piece) {
+                // The letter is measured on the canvas of the effect, the
+                // piece in the coordinates of the text.
+                canvas.translate(-_offset.dx, -_offset.dy);
+                place(canvas, letters[piece.start]!);
+                canvas.translate(_offset.dx, _offset.dy);
+              },
+        replace == null ? null : (piece) => replace(letters[piece.start]!),
+      );
+    }
+
+    _drawText(canvas, () {
+      _painter._paintSilhouetteShadows(canvas, paintPass);
+      if (_painter.outlinePainter case final outline?) {
+        paintPass(canvas, outline, Offset.zero);
+      }
+      final fill = _painter.painter;
+      if (recolor == null) {
+        paintPass(canvas, fill, Offset.zero);
+        return;
+      }
+      canvas.saveLayer(null, recolor);
+      paintPass(canvas, fill, Offset.zero, emoji: false);
+      canvas.restore();
+      paintPass(canvas, fill, Offset.zero, emoji: true);
+    });
   }
 }

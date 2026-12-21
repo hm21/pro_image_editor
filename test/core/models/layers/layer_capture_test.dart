@@ -10,6 +10,18 @@ import 'package:pro_image_editor/shared/widgets/layer/widgets/layer_widget_censo
 
 import '../../../mock/mock_image.dart';
 
+/// Letters cut from glass, for the capture.
+class _GlassLook extends CustomTextLayerEffect {
+  const _GlassLook();
+
+  @override
+  String get id => 'capture-glass';
+
+  @override
+  TextLayerGlass? glassFor(TextLayerEffect effect, double fontSize) =>
+      TextLayerGlass(refraction: -fontSize / 5, bevel: fontSize / 24);
+}
+
 void main() {
   group('Layer capture', () {
     Future<ProImageEditorState> pumpEditor(WidgetTester tester) async {
@@ -176,6 +188,171 @@ void main() {
           expect(e.logicalSize.width, greaterThan(0));
           expect(e.logicalSize.height, greaterThan(0));
         }
+      });
+    });
+
+    testWidgets('keeps the color of what is half see-through', (tester) async {
+      await tester.runAsync(() async {
+        final editor = await pumpEditor(tester);
+        editor.addLayer(
+          TextLayer(
+            text: 'I',
+            background: const Color(0x80FF6040),
+            colorMode: LayerBackgroundMode.backgroundAndColor,
+            box: const TextLayerBox(size: Size(200, 100)),
+          ),
+          autoCorrectZoomScale: false,
+        );
+        await tester.pumpAndSettle();
+
+        final exported = await Layer.captureAllLayers(
+          layers: editor.activeLayers,
+        );
+
+        final codec = await ui.instantiateImageCodec(exported.single.bytes);
+        final image = (await codec.getNextFrame()).image;
+        final data = (await image.toByteData(
+          format: ui.ImageByteFormat.rawStraightRgba,
+        ))!;
+        // Left of the letter, in the middle of its box.
+        final pixel = (image.height ~/ 2 * image.width + image.width ~/ 4) * 4;
+        expect(
+          [for (var i = 0; i < 4; i++) data.getUint8(pixel + i)],
+          [
+            for (final channel in [0xFF, 0x60, 0x40, 0x80]) closeTo(channel, 3),
+          ],
+        );
+      });
+    });
+
+    group('of a text cut from glass', () {
+      setUp(() => TextLayerEffect.registerCustom(const _GlassLook()));
+      tearDown(() => TextLayerEffect.unregisterCustom('capture-glass'));
+
+      const effect = TextLayerEffect.custom('capture-glass');
+
+      Future<ExportedLayer> export(
+        WidgetTester tester,
+        TextLayer layer, {
+        bool applyTransforms = true,
+      }) async {
+        final editor = await pumpEditor(tester);
+        editor.addLayer(layer, autoCorrectZoomScale: false);
+        await tester.pumpAndSettle();
+        final exported = await Layer.captureAllLayers(
+          layers: editor.activeLayers,
+          applyTransforms: applyTransforms,
+        );
+        return exported.single;
+      }
+
+      /// The highest red and green of an image, and the red of its corner.
+      Future<({int cover, int height, int corner, Size size})> read(
+        Uint8List bytes,
+      ) async {
+        final codec = await ui.instantiateImageCodec(bytes);
+        final image = (await codec.getNextFrame()).image;
+        final data = (await image.toByteData())!;
+        var cover = 0;
+        var height = 0;
+        for (var i = 0; i < data.lengthInBytes; i += 4) {
+          if (data.getUint8(i) > cover) cover = data.getUint8(i);
+          if (data.getUint8(i + 1) > height) height = data.getUint8(i + 1);
+          expect(data.getUint8(i + 3), 255, reason: 'the map is opaque');
+        }
+        return (
+          cover: cover,
+          height: height,
+          corner: data.getUint8(0),
+          size: Size(image.width.toDouble(), image.height.toDouble()),
+        );
+      }
+
+      testWidgets('brings the map of the glass over the same area', (
+        tester,
+      ) async {
+        await tester.runAsync(() async {
+          final exported = await export(
+            tester,
+            TextLayer(text: 'HO', effect: effect, rotation: 0.4, scale: 2),
+          );
+
+          final glass = exported.glass!;
+          // At twice the size, it bends twice as far.
+          expect(
+            glass.glass,
+            effect.glassFor(const TextEditorConfigs().initFontSize * 2),
+          );
+          expect(glass.map.logicalSize, exported.logicalSize);
+          expect(glass.map.layer, same(exported.layer));
+          final map = await read(glass.map.bytes);
+          final text = await ui.instantiateImageCodec(exported.bytes);
+          final textImage = (await text.getNextFrame()).image;
+          expect(map.size.width, textImage.width);
+          expect(map.size.height, textImage.height);
+          expect(map.cover, 255);
+          expect(map.height, greaterThan(200));
+          expect(map.corner, 0);
+        });
+      });
+
+      testWidgets('fades what the glass covers, not how thick it is', (
+        tester,
+      ) async {
+        await tester.runAsync(() async {
+          final solid = await export(
+            tester,
+            TextLayer(text: 'HO', effect: effect),
+          );
+          final faded = await export(
+            tester,
+            TextLayer(text: 'HO', effect: effect, opacity: 0.5),
+          );
+
+          final before = await read(solid.glass!.map.bytes);
+          final after = await read(faded.glass!.map.bytes);
+          expect(before.cover, 255);
+          expect(after.cover, closeTo(128, 2));
+          expect(after.height, closeTo(before.height, 2));
+        });
+      });
+
+      testWidgets('reveals the glass with the letters', (tester) async {
+        await tester.runAsync(() async {
+          final exported = await export(
+            tester,
+            TextLayer(
+              text: 'ab',
+              effect: effect,
+              startTime: Duration.zero,
+              endTime: const Duration(seconds: 2),
+              animations: const [
+                LayerAnimation(
+                  type: LayerAnimationType.typewriter,
+                  phase: AnimationPhase.animateIn,
+                  duration: Duration(seconds: 1),
+                ),
+              ],
+            ),
+          );
+
+          final map = exported.glass!.map;
+          expect(map.frames.length, greaterThan(1));
+          expect(
+            map.frames.map((frame) => (frame.startTime, frame.endTime)),
+            exported.frames.map((frame) => (frame.startTime, frame.endTime)),
+          );
+          expect((await read(map.frames.first.bytes)).cover, 0);
+          expect((await read(map.frames.last.bytes)).cover, 255);
+        });
+      });
+
+      testWidgets('brings none for a text that is not glass', (tester) async {
+        await tester.runAsync(() async {
+          final exported = await export(tester, TextLayer(text: 'HO'));
+
+          expect(exported.glass, isNull);
+        });
       });
     });
 

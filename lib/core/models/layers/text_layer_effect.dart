@@ -9,6 +9,8 @@ import '/shared/extensions/num_extension.dart';
 import '/shared/utils/parser/double_parser.dart';
 import '/shared/utils/parser/int_parser.dart';
 import 'text_gradient.dart';
+import 'text_layer_effect_content.dart';
+import 'text_layer_glass.dart';
 
 /// What a [TextLayerEffect] does to the glyphs of a `TextLayer`.
 enum TextLayerEffectType {
@@ -141,6 +143,41 @@ abstract class CustomTextLayerEffect {
     required int frame,
     required void Function(Canvas canvas) paintText,
   }) => paintText(canvas);
+
+  /// Whether the look draws the text itself in [paintContent], where it can
+  /// take it apart, rather than in [paint]. When `true`, [paintsText] is not
+  /// read and [paint] is never called.
+  bool get paintsContent => false;
+
+  /// Draws the text of [size] onto [canvas] at [frame], for text at
+  /// [fontSize], from the parts of [content]: its background, its shadows, the
+  /// shape of its letters, or its letters one by one.
+  ///
+  /// Only called when [paintsContent] is `true`. As with [paint], hit testing
+  /// ignores what it moves, and [reachFor] keeps room for what it draws beyond
+  /// the text.
+  void paintContent(
+    TextLayerEffect effect,
+    Canvas canvas,
+    Size size, {
+    required double fontSize,
+    required int frame,
+    required TextLayerEffectContent content,
+  }) => content.paint(canvas);
+
+  /// The glass the letters of a text at [fontSize] are cut from, or `null`
+  /// for a look that is not glass, which it then must be for every font size.
+  ///
+  /// The editor bends the picture beneath the text through the shape of its
+  /// letters, as [TextLayerEffectContent.paintGlyphs] draws them, and draws
+  /// the look on top. So [paint] or [paintContent] adds what the glass shows
+  /// on its own, such as its light edges, and leaves the letters see-through.
+  /// It should also read as glass without the bend: the glass stays flat
+  /// where the renderer does not support filters with a shader
+  /// (`ImageFilter.isShaderFilterSupported`), such as on the web.
+  ///
+  /// An exported layer carries the glass in `ExportedLayer.glass`.
+  TextLayerGlass? glassFor(TextLayerEffect effect, double fontSize) => null;
 }
 
 /// A [TextLayerEffect] drawn at one frame of its loop, for text at
@@ -163,6 +200,9 @@ class TextLayerEffectPaint {
   /// The frame of the effect's loop.
   final int frame;
 
+  /// The glass the letters are cut from, see [TextLayerEffect.glassFor].
+  TextLayerGlass? get glass => effect.glassFor(fontSize);
+
   /// Draws the text of [size] onto [canvas] with the effect, see
   /// [TextLayerEffect.paint].
   void paint(Canvas canvas, Size size, void Function(Canvas canvas) paintText) {
@@ -172,6 +212,18 @@ class TextLayerEffectPaint {
       fontSize: fontSize,
       frame: frame,
       paintText: paintText,
+    );
+  }
+
+  /// Draws the text of [size] onto [canvas] with the effect, from the parts of
+  /// [content], see [TextLayerEffect.paintContent].
+  void paintContent(Canvas canvas, Size size, TextLayerEffectContent content) {
+    effect.paintContent(
+      canvas,
+      size,
+      fontSize: fontSize,
+      frame: frame,
+      content: content,
     );
   }
 
@@ -654,9 +706,23 @@ class TextLayerEffect {
     return custom.outlineFor(this, fontSize, width: width, color: color);
   }
 
-  /// Whether the effect draws the text itself in [paint], as an app's look
-  /// may (see [CustomTextLayerEffect.paintsText]).
-  bool get paintsText => custom?.paintsText ?? false;
+  /// The glass the letters of a text at [fontSize] are cut from, or `null`
+  /// for an effect that is not glass. Only an app's look can be, see
+  /// [CustomTextLayerEffect.glassFor].
+  TextLayerGlass? glassFor(double fontSize) => custom?.glassFor(this, fontSize);
+
+  /// Whether the effect cuts the letters from glass, see [glassFor].
+  bool get isGlass => glassFor(kDefaultFontSize) != null;
+
+  /// Whether the effect draws the text itself, in [paint] or in
+  /// [paintContent], as an app's look may (see
+  /// [CustomTextLayerEffect.paintsText] and
+  /// [CustomTextLayerEffect.paintsContent]).
+  bool get paintsText => paintsContent || (custom?.paintsText ?? false);
+
+  /// Whether the effect draws the text from its parts in [paintContent], as an
+  /// app's look may (see [CustomTextLayerEffect.paintsContent]).
+  bool get paintsContent => custom?.paintsContent ?? false;
 
   /// Draws the text of [size] onto [canvas] at [frame], for text at
   /// [fontSize], where [paintText] draws everything the text shows.
@@ -682,6 +748,40 @@ class TextLayerEffect {
       fontSize: fontSize,
       frame: frame % frameCount,
       paintText: paintText,
+    );
+  }
+
+  /// Draws the text of [size] onto [canvas] at [frame], for text at
+  /// [fontSize], from the parts of [content].
+  ///
+  /// An app's look that [paintsContent] draws it its own way; one that only
+  /// [paintsText] draws it with [paint], and any other effect draws it as it
+  /// is.
+  void paintContent(
+    Canvas canvas,
+    Size size, {
+    required double fontSize,
+    required int frame,
+    required TextLayerEffectContent content,
+  }) {
+    final custom = this.custom;
+    if (custom == null || !custom.paintsContent) {
+      paint(
+        canvas,
+        size,
+        fontSize: fontSize,
+        frame: frame,
+        paintText: content.paint,
+      );
+      return;
+    }
+    custom.paintContent(
+      this,
+      canvas,
+      size,
+      fontSize: fontSize,
+      frame: frame % frameCount,
+      content: content,
     );
   }
 

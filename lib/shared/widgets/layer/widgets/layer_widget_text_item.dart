@@ -6,8 +6,10 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '/core/models/editor_configs/text_editor_configs.dart';
+import '/core/models/layers/layer_mask.dart';
 import '/core/models/layers/text_layer.dart';
 import '/core/models/layers/text_layer_effect.dart';
+import '/core/models/layers/text_layer_glass.dart';
 import '/shared/extensions/text_style_extension.dart';
 import '../../../../features/text_editor/inline_text_edit_session.dart';
 import '../../../../features/text_editor/widgets/rounded_background_text/rounded_background_text.dart';
@@ -67,6 +69,19 @@ class LayerWidgetTextItem extends StatefulWidget {
   /// [layer].
   final TextLayer? mainEditorLayer;
 
+  /// The font size the text of [layer] renders at.
+  static double _renderedFontSize(
+    TextLayer layer,
+    TextEditorConfigs textEditorConfigs,
+  ) => textEditorConfigs.initFontSize * layer.scale * layer.fontScale;
+
+  /// The glass the letters of [layer] are cut from at the size they render
+  /// at, or `null` when its look is not glass.
+  static TextLayerGlass? glassOf(
+    TextLayer layer,
+    TextEditorConfigs textEditorConfigs,
+  ) => layer.effect?.glassFor(_renderedFontSize(layer, textEditorConfigs));
+
   /// Renders [layer] laid out at [size] with the entry of
   /// [TextLayer.highlights] at [highlightIndex] active, or with none when
   /// [highlightIndex] is `null`, and only the first [revealedLength] UTF-16
@@ -79,6 +94,9 @@ class LayerWidgetTextItem extends StatefulWidget {
   ///
   /// [TextLayer.effect] is drawn at [effectFrame], or at its
   /// `TextLayerEffect.stillFrame` when that is `null`.
+  ///
+  /// With [asGlassMap], the image is the map of the glass the letters are cut
+  /// from, showing through [glassMask] when there is one; see [glassOf].
   static Future<ui.Image> renderContent(
     BuildContext context, {
     required TextLayer layer,
@@ -91,6 +109,8 @@ class LayerWidgetTextItem extends StatefulWidget {
     int? highlightIndex,
     int? revealedLength,
     int? effectFrame,
+    bool asGlassMap = false,
+    LayerMask? glassMask,
   }) {
     return _buildText(
       layer: layer,
@@ -100,7 +120,14 @@ class LayerWidgetTextItem extends StatefulWidget {
       highlightIndex: highlightIndex,
       revealedLength: revealedLength,
       effectFrame: effectFrame ?? layer.effect?.stillFrame ?? 0,
-    ).toImage(context, size: size, pixelRatio: pixelRatio, bounds: bounds);
+    ).toImage(
+      context,
+      size: size,
+      pixelRatio: pixelRatio,
+      bounds: bounds,
+      glass: asGlassMap ? glassOf(layer, textEditorConfigs) : null,
+      glassMask: glassMask,
+    );
   }
 
   /// Whether [TextEditorConfigs.layerBounds] wrap [layer], placed in
@@ -188,9 +215,8 @@ class LayerWidgetTextItem extends StatefulWidget {
     int effectFrame = 0,
     Function(bool hasHit)? onHitTestResult,
   }) {
-    var fontSize = textEditorConfigs.initFontSize * layer.scale;
     var style = TextStyle(
-      fontSize: fontSize * layer.fontScale,
+      fontSize: _renderedFontSize(layer, textEditorConfigs),
       color: layer.color,
       overflow: TextOverflow.ellipsis,
     );

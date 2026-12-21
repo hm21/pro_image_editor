@@ -5,6 +5,7 @@ import '/core/models/editor_callbacks/text_editor_callbacks.dart';
 import '/core/models/editor_configs/pro_image_editor_configs.dart';
 import '/core/models/layers/layer.dart';
 import '/shared/extensions/text_style_extension.dart';
+import '/shared/widgets/layer/widgets/layer_glass_box.dart';
 import 'rounded_background_text/rounded_background_text_field.dart';
 
 /// A widget for managing the text input in the text editor, providing a
@@ -235,7 +236,10 @@ class _TextEditorInputState extends State<TextEditorInput>
                   : const EdgeInsets.symmetric(horizontal: 16.0),
               child: ConstrainedBox(
                 constraints: BoxConstraints(maxWidth: widget.maxWidth),
-                child: _buildInputField(),
+                child: LayerGlassBox(
+                  enabled: widget.effect?.isGlass ?? false,
+                  child: _buildInputField(),
+                ),
               ),
             ),
           ),

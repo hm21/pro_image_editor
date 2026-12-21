@@ -63,6 +63,9 @@ class ShaderManager {
       case ShaderMode.pixelateAreas:
         path = kImageEditorPixelateAreasShaderPath;
         break;
+      case ShaderMode.glass:
+        path = kImageEditorGlassShaderPath;
+        break;
     }
 
     var program = await FragmentProgram.fromAsset(path);
@@ -80,4 +83,7 @@ enum ShaderMode {
   /// Pixelates many censor areas in one pass, each in its own grid; see
   /// `LayerSpacePixelateGroup`.
   pixelateAreas,
+
+  /// Bends the picture beneath a text cut from glass; see `LayerGlassBox`.
+  glass,
 }

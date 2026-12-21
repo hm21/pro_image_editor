@@ -311,16 +311,17 @@ class TextCurvePiece {
 }
 
 /// The glyphs of one laid out [TextPainter], each [TextCurvePiece] copied
-/// on its own and placed on a [TextCurve].
+/// on its own and placed on a [TextCurve], or left where the straight layout
+/// draws it when there is none.
 ///
 /// The copies keep the styles of the text they were cut from: a highlight's
 /// color, a hidden part's clear paint, a paint's stroke. Large text is copied
 /// in a smaller font and drawn scaled up, as [ScaledTextLines] draws it.
 class CurvedTextRuns {
-  CurvedTextRuns._(this.curve, this._runs);
+  CurvedTextRuns._(this.curve, this._runs, this._createRun);
 
   /// Copies the [pieces] of [source], which must be laid out, to place them
-  /// on [curve].
+  /// on [curve], or where [source] draws them without one.
   ///
   /// Each piece is copied in a font [scale] times smaller, an emoji
   /// [emojiScale] times. [gradient] replaces the shaders of the copies'
@@ -328,7 +329,7 @@ class CurvedTextRuns {
   /// the curve, so the gradient runs across the bent text as it shows.
   static CurvedTextRuns create(
     TextPainter source, {
-    required TextCurve curve,
+    required TextCurve? curve,
     required List<TextCurvePiece> pieces,
     double scale = 1,
     double emojiScale = 1,
@@ -336,44 +337,71 @@ class CurvedTextRuns {
     Rect? gradientBounds,
   }) {
     final text = source.text;
-    final runs = <({TextCurvePiece piece, ScaledTextRun run})>[];
-    if (text != null) {
-      for (final piece in pieces) {
-        final pivot = piece.pivot;
-        final created = ScaledTextRun.create(
-          source: source,
-          text: text,
-          start: piece.start,
-          end: piece.end,
-          line: piece.line,
-          scale: piece.isEmoji ? emojiScale : scale,
-          gradient: gradient,
-          gradientBounds: gradientBounds,
-          fromGradientSpace: (point) => curve.unplace(pivot, point),
-          boxes: piece.boxes,
-        );
-        // A single letter or word always stays on one line; one that did
-        // not would draw nothing rather than draw wrong.
-        if (created.run case final run?) runs.add((piece: piece, run: run));
-      }
+    // A single letter or word always stays on one line; one that did not
+    // would draw nothing rather than draw wrong.
+    ScaledTextRun? createRun(TextCurvePiece piece, {String? replacement}) {
+      if (text == null) return null;
+      final pivot = piece.pivot;
+      return ScaledTextRun.create(
+        source: source,
+        text: text,
+        start: piece.start,
+        end: piece.end,
+        line: piece.line,
+        scale: piece.isEmoji ? emojiScale : scale,
+        gradient: gradient,
+        gradientBounds: gradientBounds,
+        fromGradientSpace: curve == null
+            ? null
+            : (point) => curve.unplace(pivot, point),
+        boxes: piece.boxes,
+        replacement: replacement,
+      ).run;
     }
-    return CurvedTextRuns._(curve, runs);
+
+    return CurvedTextRuns._(curve, [
+      for (final piece in pieces)
+        if (createRun(piece) case final run?) (piece: piece, run: run),
+    ], createRun);
   }
 
-  /// The curve the pieces are placed on.
-  final TextCurve curve;
+  /// The curve the pieces are placed on, or `null` when they stand where the
+  /// straight layout draws them.
+  final TextCurve? curve;
 
   final List<({TextCurvePiece piece, ScaledTextRun run})> _runs;
 
+  final ScaledTextRun? Function(TextCurvePiece piece, {String? replacement})
+  _createRun;
+
   /// Draws the pieces on [curve], moved by [offset] as they show on it.
-  void paint(Canvas canvas, [Offset offset = Offset.zero]) {
+  ///
+  /// [where] picks the pieces to draw, all of them by default. [place] moves
+  /// the canvas before a piece is drawn, in the coordinates of the straight
+  /// layout. [replace] returns the text shown in place of a piece, or `null`
+  /// for the piece itself.
+  void paint(
+    Canvas canvas, [
+    Offset offset = Offset.zero,
+    bool Function(TextCurvePiece piece)? where,
+    void Function(Canvas canvas, TextCurvePiece piece)? place,
+    String? Function(TextCurvePiece piece)? replace,
+  ]) {
     for (final (:piece, :run) in _runs) {
+      if (where != null && !where(piece)) continue;
+      final replacement = replace?.call(piece);
+      final drawn = replacement == null
+          ? run
+          : _createRun(piece, replacement: replacement);
+      if (drawn == null) continue;
       canvas
         ..save()
         ..translate(offset.dx, offset.dy);
-      curve.transformCanvas(canvas, piece.pivot);
-      run.paint(canvas, Offset.zero);
+      curve?.transformCanvas(canvas, piece.pivot);
+      place?.call(canvas, piece);
+      drawn.paint(canvas, Offset.zero);
       canvas.restore();
+      if (!identical(drawn, run)) drawn.painter.dispose();
     }
   }
 
