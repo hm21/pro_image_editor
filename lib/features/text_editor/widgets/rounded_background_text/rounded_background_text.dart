@@ -4,9 +4,11 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '/core/models/layers/layer_mask.dart';
 import '/core/models/layers/text_gradient.dart';
 import '/core/models/layers/text_layer_box.dart';
 import '/core/models/layers/text_layer_effect.dart';
+import '/core/models/layers/text_layer_glass.dart';
 import '../../utils/rounded_background_painter.dart';
 import '../../utils/scaled_text_lines.dart';
 import '../../utils/text_curve.dart';
@@ -297,11 +299,17 @@ class RoundedBackgroundText extends StatelessWidget {
   /// [bounds] is the part of the text the image holds, in the coordinates
   /// of [size], such as one grown by lines a [box] shows past itself.
   /// Defaults to `Offset.zero & size`.
+  ///
+  /// With [glass], the image holds the map of the text cut from it instead,
+  /// see [RoundedBackgroundTextPainter.paintGlassMap], showing only through
+  /// [glassMask] when there is one.
   Future<ui.Image> toImage(
     BuildContext context, {
     required Size size,
     required double pixelRatio,
     Rect? bounds,
+    TextLayerGlass? glass,
+    LayerMask? glassMask,
   }) async {
     final area = bounds ?? Offset.zero & size;
     final painter = _layout(context, BoxConstraints.loose(size)).painter;
@@ -309,7 +317,17 @@ class RoundedBackgroundText extends StatelessWidget {
     final canvas = Canvas(recorder)
       ..scale(pixelRatio)
       ..translate(-area.left, -area.top);
-    painter.paint(canvas, size);
+    if (glass == null) {
+      painter.paint(canvas, size);
+    } else {
+      painter.paintGlassMap(
+        canvas,
+        glass,
+        paintMask: glassMask == null
+            ? null
+            : (canvas) => glassMask.paint(canvas, size),
+      );
+    }
 
     final picture = recorder.endRecording();
     try {
@@ -353,6 +371,7 @@ class RoundedBackgroundText extends StatelessWidget {
   }
 
   static void _disposeTextPainters(RoundedBackgroundTextPainter painter) {
+    painter.disposeLetters();
     for (final lines in painter.scaledText.values) {
       lines.dispose();
     }
@@ -478,10 +497,21 @@ class RoundedBackgroundText extends StatelessWidget {
     // its shadow the same way instead of turning it with the letter.
     final scaledShadows = glyphScale != 1 && paintShadows;
     final curvedShadows = curved && paintShadows;
+    // An effect that draws the text from its parts gets the shadows as a part
+    // of their own, apart from the glyphs. So does glass, whose shape is that
+    // of the glyphs alone.
+    final takesApart = effectPaint?.effect.paintsContent ?? false;
+    final partedShadows =
+        (takesApart || effectPaint?.glass != null) && paintShadows;
     final castsSilhouetteShadows =
-        shadows.isNotEmpty && (hasOutline || scaledShadows || curvedShadows);
+        shadows.isNotEmpty &&
+        (hasOutline || scaledShadows || curvedShadows || partedShadows);
     final TextStyle Function(TextStyle style)? fillRestyle =
-        hasOutline || !paintShadows || scaledShadows || curvedShadows
+        hasOutline ||
+            !paintShadows ||
+            scaledShadows ||
+            curvedShadows ||
+            partedShadows
         ? (style) => style.copyWith(shadows: const [])
         : textScale == 1
         ? null
@@ -544,14 +574,49 @@ class RoundedBackgroundText extends StatelessWidget {
     double horizontalSpace = enableHitBoxCorrection ? height * 0.3 : 0;
     double verticalSpace = enableHitBoxCorrection ? height * 0.1 : 0;
 
+    // The letters of the laid out text, which a curve bends and an effect may
+    // draw one by one.
+    List<TextCurvePiece> splitLetters() => TextCurvePiece.split(
+      painter,
+      keepSpaces: _drawsSpaces(text, rootStyle),
+    );
+
+    /// Leaves out the pieces that do not show yet.
+    List<TextCurvePiece> shown(List<TextCurvePiece> pieces) {
+      final visible = visibleLength;
+      if (visible == null) return pieces;
+      return pieces.where((piece) => piece.start < visible).toList();
+    }
+
+    // Copied only when an effect asks for its letters.
+    Map<TextPainter, CurvedTextRuns> copyLetters(List<TextCurvePiece> pieces) {
+      final gradient = this.gradient;
+      return {
+        for (final textPainter in [
+          painter,
+          ?outlinePainter,
+          ...silhouettePainters,
+        ])
+          textPainter: CurvedTextRuns.create(
+            textPainter,
+            curve: null,
+            pieces: shown(pieces),
+            scale: glyphScale,
+            emojiScale: emojiScale,
+            gradient:
+                identical(textPainter, painter) && (gradient?.isValid ?? false)
+                ? gradient
+                : null,
+            gradientBounds: _linesBounds(painter),
+          ),
+      };
+    }
+
     // Built once the passes are laid out: the curve follows the lines, and
     // the gradient the bent glyphs.
     _BentText? bendText() {
       if (!curved) return null;
-      final pieces = TextCurvePiece.split(
-        painter,
-        keepSpaces: _hasDecoration(text, rootStyle),
-      );
+      final pieces = splitLetters();
       if (pieces.isEmpty) return null;
 
       // The line nearest the center keeps its spacing where its letters face
@@ -601,14 +666,12 @@ class RoundedBackgroundText extends StatelessWidget {
       }
       // Hidden pieces count for the bounds and the gradient, so a text
       // that types itself out keeps its size and colors, but draw nothing.
-      final visible = visibleLength;
-      final drawn = visible == null
-          ? pieces
-          : pieces.where((piece) => piece.start < visible).toList();
+      final drawn = shown(pieces);
       final gradient = this.gradient;
       return _BentText(
         curve: curve,
         bounds: bounds,
+        pieces: pieces,
         runs: {
           for (final textPainter in [
             painter,
@@ -638,6 +701,10 @@ class RoundedBackgroundText extends StatelessWidget {
       Size? boxSize,
       _BentText? bent,
     }) {
+      final canTakeApart = takesApart && maxLines == null && _isPlainText(text);
+      final pieces = canTakeApart
+          ? bent?.pieces ?? splitLetters()
+          : const <TextCurvePiece>[];
       return RoundedBackgroundTextPainter(
         backgroundColor: backgroundColor ?? Colors.transparent,
         painter: painter,
@@ -669,6 +736,27 @@ class RoundedBackgroundText extends StatelessWidget {
         curvedBounds: bent?.bounds,
         slices: effectSlices,
         effectPaint: effectPaint,
+        pieces: pieces,
+        createLetters: !canTakeApart
+            ? null
+            : () => bent?.runs ?? copyLetters(pieces),
+        // Bent letters are copied with the text.
+        lettersKey: !canTakeApart || bent != null
+            ? null
+            : (
+                // The passes leave out the shadows, which may move alone.
+                text: _restyleRoot(
+                  text as TextSpan,
+                  rootStyle.copyWith(shadows: const []),
+                ),
+                castsShadows: castsSilhouetteShadows,
+                outline: hasOutline ? (outlineWidth, outlineColor) : null,
+                gradient: gradient,
+                visibleLength: visibleLength,
+                direction: painter.textDirection,
+                textScale: textScale,
+                heightBehavior: painter.textHeightBehavior,
+              ),
       );
     }
 
@@ -952,12 +1040,24 @@ class RoundedBackgroundText extends StatelessWidget {
     return span.children?.every(_isPlainText) ?? true;
   }
 
-  /// Whether [span], in [rootStyle], draws a decoration such as an
-  /// underline, which spaces draw too.
-  static bool _hasDecoration(InlineSpan span, TextStyle rootStyle) {
+  /// [span] in [style] instead of its own.
+  static TextSpan _restyleRoot(TextSpan span, TextStyle style) => TextSpan(
+    text: span.text,
+    style: style,
+    children: span.children,
+    locale: span.locale,
+    spellOut: span.spellOut,
+  );
+
+  /// Whether [span], in [rootStyle], draws a decoration such as an underline
+  /// or a background, which spaces draw too.
+  static bool _drawsSpaces(InlineSpan span, TextStyle rootStyle) {
     bool draws(TextStyle? style) {
-      final decoration = style?.decoration;
-      return decoration != null && decoration != TextDecoration.none;
+      if (style == null) return false;
+      final decoration = style.decoration;
+      return (decoration != null && decoration != TextDecoration.none) ||
+          style.background != null ||
+          (style.backgroundColor?.a ?? 0) > 0;
     }
 
     var found = draws(rootStyle);
@@ -1196,11 +1296,15 @@ class RoundedBackgroundText extends StatelessWidget {
 class _BentText {
   const _BentText({
     required this.curve,
+    required this.pieces,
     required this.runs,
     required this.bounds,
   });
 
   final TextCurve curve;
+
+  /// The letters of the whole text, the ones that do not show yet included.
+  final List<TextCurvePiece> pieces;
   final Map<TextPainter, CurvedTextRuns> runs;
   final Rect bounds;
 }

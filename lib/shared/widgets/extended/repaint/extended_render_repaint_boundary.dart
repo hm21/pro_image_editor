@@ -3,6 +3,26 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 
+/// The part of an [ExtendedRenderRepaintBoundary] an image is captured from.
+@immutable
+class RepaintBoundaryCapture {
+  /// Creates a capture of [bounds] of [boundary].
+  const RepaintBoundaryCapture({
+    required this.boundary,
+    required this.bounds,
+    required this.pixelRatio,
+  });
+
+  /// The captured boundary.
+  final ExtendedRenderRepaintBoundary boundary;
+
+  /// The part of [boundary] the image holds, in its coordinates.
+  final Rect bounds;
+
+  /// How many pixels of the image a logical pixel of [boundary] takes.
+  final double pixelRatio;
+}
+
 /// Creates a separate display list for its child.
 ///
 /// This render object creates a separate display list for its child, which
@@ -34,6 +54,27 @@ class ExtendedRenderRepaintBoundary extends RenderProxyBox {
 
   @override
   bool get isRepaintBoundary => true;
+
+  /// The capture whose scene is being composed right now, or `null` while the
+  /// screen's is. A layer that places a filter in the pixels of the picture
+  /// beneath it needs to know which picture that is.
+  static RepaintBoundaryCapture? get currentCapture => _currentCapture;
+  static RepaintBoundaryCapture? _currentCapture;
+
+  /// Runs [compose], which composes the scene of a capture before it returns.
+  T _capture<T>(Rect bounds, double pixelRatio, T Function() compose) {
+    final outer = _currentCapture;
+    _currentCapture = RepaintBoundaryCapture(
+      boundary: this,
+      bounds: bounds,
+      pixelRatio: pixelRatio,
+    );
+    try {
+      return compose();
+    } finally {
+      _currentCapture = outer;
+    }
+  }
 
   /// Capture an image of the current state of this render object and its
   /// children.
@@ -100,9 +141,11 @@ class ExtendedRenderRepaintBoundary extends RenderProxyBox {
   Future<ui.Image> toImage({Rect? rect, double pixelRatio = 1.0}) {
     assert(!debugNeedsPaint);
     final OffsetLayer offsetLayer = layer! as OffsetLayer;
-    return offsetLayer.toImage(
-      rect ?? (Offset.zero & size),
-      pixelRatio: pixelRatio,
+    final bounds = rect ?? (Offset.zero & size);
+    return _capture(
+      bounds,
+      pixelRatio,
+      () => offsetLayer.toImage(bounds, pixelRatio: pixelRatio),
     );
   }
 
@@ -174,7 +217,12 @@ class ExtendedRenderRepaintBoundary extends RenderProxyBox {
   ui.Image toImageSync({double pixelRatio = 1.0}) {
     assert(!debugNeedsPaint);
     final OffsetLayer offsetLayer = layer! as OffsetLayer;
-    return offsetLayer.toImageSync(Offset.zero & size, pixelRatio: pixelRatio);
+    final bounds = Offset.zero & size;
+    return _capture(
+      bounds,
+      pixelRatio,
+      () => offsetLayer.toImageSync(bounds, pixelRatio: pixelRatio),
+    );
   }
 
   /// The number of times that this render object repainted at the same time as

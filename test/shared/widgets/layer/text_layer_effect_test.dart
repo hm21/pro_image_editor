@@ -4,7 +4,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pro_image_editor/features/text_editor/utils/rounded_background_painter.dart';
-import 'package:pro_image_editor/features/text_editor/widgets/rounded_background_text/rounded_background_text.dart';
 import 'package:pro_image_editor/features/text_editor/widgets/rounded_background_text/rounded_background_text_field.dart';
 import 'package:pro_image_editor/pro_image_editor.dart';
 import 'package:pro_image_editor/shared/widgets/layer/layer_widget.dart';
@@ -242,6 +241,26 @@ void main() {
           ),
           isNotEmpty,
         );
+      });
+
+      testWidgets('cuts the text of a look that is only glass from it', (
+        tester,
+      ) async {
+        TextLayerEffect.registerCustom(const _OnlyGlassLook());
+        addTearDown(() => TextLayerEffect.unregisterCustom('test-only-glass'));
+        await pumpLayer(
+          tester,
+          buildLayer(effect: const TextLayerEffect.custom('test-only-glass')),
+        );
+
+        expect(
+          tester
+              .widget<RoundedBackgroundText>(find.byType(RoundedBackgroundText))
+              .effectPaint
+              ?.glass,
+          isNotNull,
+        );
+        expect(tester.takeException(), isNull);
       });
 
       testWidgets('leaves the canvas as it was after the text is drawn', (
@@ -559,6 +578,18 @@ void main() {
       await tester.pumpAndSettle();
     });
   });
+}
+
+/// Glass, and nothing the look draws itself.
+class _OnlyGlassLook extends CustomTextLayerEffect {
+  const _OnlyGlassLook();
+
+  @override
+  String get id => 'test-only-glass';
+
+  @override
+  TextLayerGlass? glassFor(TextLayerEffect effect, double fontSize) =>
+      TextLayerGlass(refraction: fontSize / 5, bevel: fontSize / 24);
 }
 
 /// A look that drops the text down by its frame, with an outline and room

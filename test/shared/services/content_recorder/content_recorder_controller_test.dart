@@ -51,6 +51,28 @@ void main() {
       expect(bytes[3], 0x47); // 'G'
     });
 
+    test('keeps the color of what is half see-through', () async {
+      final recorder = ui.PictureRecorder();
+      Canvas(recorder).drawColor(const Color(0x80FF6040), BlendMode.src);
+      final image = await recorder.endRecording().toImage(4, 4);
+      final bytes = await controller.convertRawImageData(
+        image: image,
+        outputFormat: OutputFormat.png,
+      );
+
+      final codec = await ui.instantiateImageCodec(bytes!);
+      final decoded = (await codec.getNextFrame()).image;
+      final data = (await decoded.toByteData(
+        format: ui.ImageByteFormat.rawStraightRgba,
+      ))!;
+      expect(
+        [for (var i = 0; i < 4; i++) data.getUint8(i)],
+        [
+          for (final channel in [0xFF, 0x60, 0x40, 0x80]) closeTo(channel, 3),
+        ],
+      );
+    });
+
     test('converts image with cropToDrawingBounds false', () async {
       final image = await _createTestImage();
       final bytes = await controller.convertRawImageData(

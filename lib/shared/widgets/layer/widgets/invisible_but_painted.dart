@@ -13,10 +13,11 @@ class InvisibleButPainted extends SingleChildRenderObjectWidget {
 
   @override
   RenderObject createRenderObject(BuildContext context) =>
-      _RenderInvisibleButPainted();
+      RenderInvisibleButPainted();
 }
 
-class _RenderInvisibleButPainted extends RenderProxyBox {
+/// The render object of an [InvisibleButPainted].
+class RenderInvisibleButPainted extends RenderProxyBox {
   @override
   bool get alwaysNeedsCompositing => true;
 

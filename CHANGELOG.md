@@ -1,5 +1,13 @@
 # Changelog
 
+## 14.36.0
+- **FEAT**(text-editor): A `CustomTextLayerEffect` that sets `paintsContent` draws a text from its parts: `paintContent` gets a `TextLayerEffectContent` with the background, the shadows, the shape and the fill of the letters, the lines, and every letter to move, leave out, replace or recolor on its own, bent text included.
+- **FEAT**(text-editor): A `CustomTextLayerEffect` that returns a `TextLayerGlass` from `glassFor` cuts its letters from glass: the picture beneath them, a playing video included, bends at their edges, blurs and splits its colors. `Layer.captureAllLayers` captures the shape of that glass into `ExportedLayer.glass`, which `LayerGlass` of `pro_video_editor` 2.63.0 renders into a video. Where the renderer does not support shader filters, the picture shows as it is.
+- **FEAT**(text-editor): Export `RoundedBackgroundText`, the widget that draws a text layer.
+- **FIX**(layers): `Layer.captureAllLayers`, `Layer.captureAsPng` and `LayerRasterizer` no longer darken half-transparent colors when they are called without a recorder.
+- **FIX**(image-generation): `ImageGenerationConfigs.captureImageByteFormat` defaults to `ImageByteFormat.rawStraightRgba`, as documented since 11.22.0, so half-transparent parts of a generated image no longer come out darker.
+- **FIX**(text-editor): In large and in bent text, brackets in a right-to-left part of a left-to-right text face the right way, and in bent text spaces keep their underline and the background of their style.
+
 ## 14.35.1
 - **FIX**(import-export): A text alignment changed after the layer was added is kept when all history steps are exported.
 - **FIX**(import-export): Text, paint and widget layers keep their `enterCurve` and `exitCurve`.

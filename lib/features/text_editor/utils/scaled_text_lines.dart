@@ -205,6 +205,11 @@ class ScaledTextLines {
     return segments;
   }
 
+  /// Whether [text] is made of emoji alone.
+  static bool isEmojiText(String text) =>
+      text.isNotEmpty &&
+      segments(text, 0, text.length).every((segment) => segment.isEmoji);
+
   static int _codePointAt(String text, int index) {
     final unit = text.codeUnitAt(index);
     if (unit >= 0xD800 && unit <= 0xDBFF && index + 1 < text.length) {
@@ -256,6 +261,7 @@ class ScaledTextRun {
   /// [fromGradientSpace] maps their points there; it must keep angles and
   /// proportions, as turning, moving and evenly scaling do. [boxes] are
   /// where [source] draws the part, when they are known already.
+  /// [replacement] is shown in place of the part, centered where it stands.
   ///
   /// Gives no [run] for a part that draws nothing, and [failed] when the
   /// copy does not stay on one line.
@@ -270,9 +276,24 @@ class ScaledTextRun {
     required Rect? gradientBounds,
     Offset Function(Offset point)? fromGradientSpace,
     List<TextBox>? boxes,
+    String? replacement,
   }) {
-    final slice = _slice(text, start, end);
+    var slice = _slice(text, start, end);
     if (slice == null) return (run: null, failed: false);
+    if (replacement != null) {
+      if (replacement.isEmpty) return (run: null, failed: false);
+      slice = _withText(slice as TextSpan, replacement);
+    } else if (slice.toPlainText().trim().isEmpty) {
+      // A paragraph leaves out what the spaces it ends with draw, such as
+      // their underline, so something without a width follows them.
+      slice = TextSpan(
+        children: [
+          slice,
+          const TextSpan(text: _wordJoiner),
+        ],
+      );
+    }
+    final content = slice;
     final realBoxes =
         boxes ??
         source.getBoxesForSelection(
@@ -280,10 +301,17 @@ class ScaledTextRun {
         );
     if (realBoxes.isEmpty) return (run: null, failed: false);
 
+    // A part that runs one way is set that way, whatever the text around it
+    // does: on their own, brackets take the direction of the paragraph.
+    final direction = realBoxes.first.direction;
+    final textDirection = realBoxes.every((box) => box.direction == direction)
+        ? direction
+        : source.textDirection;
+
     TextPainter layout(Shader? shader) {
       return TextPainter(
-        text: _shrink(slice, scale, shader: shader, isRoot: true),
-        textDirection: source.textDirection,
+        text: _shrink(content, scale, shader: shader, isRoot: true),
+        textDirection: textDirection,
         textScaler: source.textScaler,
         locale: source.locale,
         textHeightBehavior: source.textHeightBehavior,
@@ -294,7 +322,10 @@ class ScaledTextRun {
     var painter = layout(null);
     final lines = painter.computeLineMetrics();
     final copyBoxes = painter.getBoxesForSelection(
-      TextSelection(baseOffset: 0, extentOffset: end - start),
+      TextSelection(
+        baseOffset: 0,
+        extentOffset: replacement?.length ?? end - start,
+      ),
     );
     if (lines.length != 1 || copyBoxes.isEmpty) {
       painter.dispose();
@@ -305,14 +336,15 @@ class ScaledTextRun {
     // place alike however the line is aligned, on the baseline as it is
     // drawn: a paragraph rounds it to whole units of its own, which for the
     // copy are [scale] times larger than for the original.
-    final target = Offset(
-      realBoxes.map((box) => box.left).reduce(min),
-      _drawnBaseline(line),
-    );
-    final anchor = Offset(
-      copyBoxes.map((box) => box.left).reduce(min),
-      _drawnBaseline(lines.single),
-    );
+    // A replacement is as wide as it is, so it is held at its middle.
+    double hold(List<TextBox> boxes) {
+      final left = boxes.map((box) => box.left).reduce(min);
+      if (replacement == null) return left;
+      return (left + boxes.map((box) => box.right).reduce(max)) / 2;
+    }
+
+    final target = Offset(hold(realBoxes), _drawnBaseline(line));
+    final anchor = Offset(hold(copyBoxes), _drawnBaseline(lines.single));
 
     if (gradient != null && gradientBounds != null) {
       // Laid out once more with the gradient spread across the bounds as
@@ -339,6 +371,9 @@ class ScaledTextRun {
     );
   }
 
+  /// A character that draws nothing and takes no room.
+  static const String _wordJoiner = '\u2060';
+
   /// The run laid out in the smaller font.
   final TextPainter painter;
 
@@ -346,7 +381,7 @@ class ScaledTextRun {
   final Offset target;
 
   /// The point of [painter] placed at [target]: the left edge of the run on
-  /// its baseline.
+  /// its baseline, or its middle when it stands in for other text.
   final Offset anchor;
 
   /// How much larger than [painter] lays it out the run is drawn.
@@ -408,6 +443,23 @@ class ScaledTextRun {
     }
 
     return walk(span as TextSpan);
+  }
+
+  /// [span] showing [text] in place of its own, in the style its first
+  /// letter has.
+  static TextSpan _withText(TextSpan span, String text) {
+    final own = span.text;
+    final children = span.children;
+    if ((own == null || own.isEmpty) &&
+        children != null &&
+        children.isNotEmpty) {
+      return TextSpan(
+        style: span.style,
+        children: [_withText(children.first as TextSpan, text)],
+        locale: span.locale,
+      );
+    }
+    return TextSpan(text: text, style: span.style, locale: span.locale);
   }
 
   /// A copy of [span] whose lengths are [scale] times smaller.

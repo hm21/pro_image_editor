@@ -134,6 +134,7 @@ class RenderLayerMaskBox extends RenderProxyBox {
   }
 
   /// The still mask drawn now: [mask] at [playTime].
+  LayerMask? get shownMask => _shown;
   LayerMask? _shown;
 
   /// The still mask [mask] makes at [playTime].

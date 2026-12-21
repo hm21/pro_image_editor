@@ -28,7 +28,7 @@ class ImageGenerationConfigs {
     this.enableBackgroundGeneration = !kIsWeb || !kDebugMode,
     this.enableUseOriginalBytes = true,
     this.singleFrame = false,
-    this.captureImageByteFormat = ImageByteFormat.rawRgba,
+    this.captureImageByteFormat = ImageByteFormat.rawStraightRgba,
     this.customPixelRatio,
     this.layerCapturePixelRatio,
     this.drawOnFrameRate = 30,
