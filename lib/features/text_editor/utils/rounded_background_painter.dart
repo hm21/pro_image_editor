@@ -751,12 +751,14 @@ class RoundedBackgroundTextPainter extends CustomPainter {
   /// applied twice.
   ///
   /// [paintSilhouette] draws one of the passes, moved by the offset it is
-  /// given; [_paintText] by default.
+  /// given; [_paintText] by default. [staysInPlace] is whether it draws the
+  /// letters where the text has them, so they can be cut to the text's box.
   void _paintSilhouetteShadows(
-    Canvas canvas, [
+    Canvas canvas, {
     void Function(Canvas canvas, TextPainter textPainter, Offset offset)?
     paintSilhouette,
-  ]) {
+    bool staysInPlace = true,
+  }) {
     if (silhouetteShadows.isEmpty || silhouettePainters.isEmpty) return;
 
     // Glyphs may paint beyond the line boxes, e.g. with a `height` below 1 or
@@ -773,7 +775,7 @@ class RoundedBackgroundTextPainter extends CustomPainter {
           .inflate(outlineWidth + sigma * 3);
 
       canvas.saveLayer(
-        bounds,
+        staysInPlace ? bounds : null,
         Paint()
           ..colorFilter = ColorFilter.mode(shadow.color, BlendMode.srcIn)
           ..imageFilter = sigma > 0
@@ -1075,7 +1077,11 @@ class _PainterContent extends TextLayerEffectContent {
     }
 
     _drawText(canvas, () {
-      _painter._paintSilhouetteShadows(canvas, paintPass);
+      _painter._paintSilhouetteShadows(
+        canvas,
+        paintSilhouette: paintPass,
+        staysInPlace: place == null && replace == null,
+      );
       if (_painter.outlinePainter case final outline?) {
         paintPass(canvas, outline, Offset.zero);
       }

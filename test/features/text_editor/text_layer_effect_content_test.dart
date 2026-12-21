@@ -277,7 +277,7 @@ void main() {
         const style = TextStyle(
           fontSize: fontSize,
           color: white,
-          shadows: [Shadow(color: red, offset: Offset(2, 2))],
+          shadows: [Shadow(color: red, offset: Offset(6, 6))],
         );
         parts.draw = (canvas, content) => content.paintLetters(canvas);
         final still = await pixels(tester, buildText('H', style: style));
@@ -293,6 +293,10 @@ void main() {
         expect(to.left - from.left, closeTo(60, 1));
         expect(to.right - from.right, closeTo(60, 1));
         expect(drawnPixels(moved), closeTo(drawnPixels(still), 100));
+        // The part of the shadow the letter leaves uncovered.
+        final shadow = pixelsIn(still, red);
+        expect(shadow, greaterThan(300));
+        expect(pixelsIn(moved, red), greaterThan(shadow * 0.75));
       });
 
       testWidgets('shows another letter centered where one stands', (
