@@ -78,6 +78,7 @@ const Map<String, String> kMinifiedLayerKeys = {
   'animations': 'an',
   'highlights': 'hl',
   'highlightColor': 'hc',
+  'highlightStyle': 'hs',
   'keyframes': 'kf',
   'mask': 'mk',
   'blendMode': 'bm',

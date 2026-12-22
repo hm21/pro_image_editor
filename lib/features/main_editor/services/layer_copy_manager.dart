@@ -154,6 +154,7 @@ class LayerCopyManager {
       uppercase: layer.uppercase,
       highlights: List<TextHighlight>.of(layer.highlights),
       highlightColor: layer.highlightColor,
+      highlightStyle: layer.highlightStyle,
       opacity: layer.opacity,
       customSecondaryColor: layer.customSecondaryColor,
       interaction: layer.interaction.copyWith(),

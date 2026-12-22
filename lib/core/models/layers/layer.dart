@@ -32,6 +32,7 @@ import 'layer_keyframe.dart';
 import 'layer_mask.dart';
 import 'paint_layer.dart';
 import 'paint_layer_timeline.dart';
+import 'text_highlight_style.dart';
 import 'text_layer.dart';
 import 'text_layer_timeline.dart';
 import 'widget_layer.dart';
@@ -46,6 +47,7 @@ export 'layer_mask_keyframe.dart';
 export 'paint_layer.dart';
 export 'text_gradient.dart';
 export 'text_highlight.dart';
+export 'text_highlight_style.dart';
 export 'text_layer.dart';
 export 'text_layer_box.dart';
 export 'text_layer_effect.dart';
@@ -854,6 +856,7 @@ class Layer {
       if (renderGlassMap == null) return null;
       rawImage = await renderGlassMap(
         effectivePixelRatio,
+        highlightIndex: highlightIndex,
         revealedLength: revealedLength,
       );
     } else if (drawnFraction != null) {
@@ -1196,7 +1199,8 @@ class Layer {
   }
 
   /// Captures the glass this text layer is cut from, once per part of its
-  /// text a reveal shows. `null` when a map cannot be captured.
+  /// text a reveal shows, and once per highlight that moves or hides letters.
+  /// `null` when a map cannot be captured.
   Future<ExportedLayerGlass?> _captureGlass({
     required double? pixelRatio,
     required double? basePixelRatio,
@@ -1212,29 +1216,51 @@ class Layer {
     final glass = boundary is LayerRepaintBoundary ? boundary.glass : null;
     if (layer is! TextLayer || glass == null) return null;
 
-    Future<Uint8List?> captureMap({int? revealedLength}) => _capture(
-      pixelRatio: pixelRatio,
-      basePixelRatio: basePixelRatio,
-      applyTransforms: applyTransforms,
-      format: format,
-      recorder: recorder,
-      capturePixelRatio: capturePixelRatio,
-      revealedLength: revealedLength,
-      asGlassMap: true,
-    );
+    // Most highlights change the color of the letters, not their shape, so the
+    // states that differ only in one share a map.
+    final style = layer.highlightStyle;
+    final reshapes =
+        style.isScaled || style.visibility != TextHighlightVisibility.all;
+    final byShape = <ExportedTextState, Uint8List>{};
+    Future<Uint8List?> captureMap([
+      ExportedTextState state = const ExportedTextState(),
+    ]) async {
+      final shape = reshapes
+          ? state
+          : ExportedTextState(revealedLength: state.revealedLength);
+      if (byShape[shape] case final map?) return map;
+      final map = await _capture(
+        pixelRatio: pixelRatio,
+        basePixelRatio: basePixelRatio,
+        applyTransforms: applyTransforms,
+        format: format,
+        recorder: recorder,
+        capturePixelRatio: capturePixelRatio,
+        highlightIndex: shape.highlightIndex,
+        revealedLength: shape.revealedLength,
+        asGlassMap: true,
+      );
+      if (map != null) byShape[shape] = map;
+      return map;
+    }
 
     final bytes = await captureMap();
     if (bytes == null) return null;
 
-    // A highlight changes the color of the letters, not their shape, so the
-    // states that differ only in it share a map.
-    final byLength = <int, Uint8List>{};
+    final highlightBytes = <int, Uint8List>{};
+    if (reshapes) {
+      for (final (index, highlight) in layer.highlights.indexed) {
+        if (!highlight.isValid) continue;
+        final map = await captureMap(ExportedTextState(highlightIndex: index));
+        if (map == null) return null;
+        highlightBytes[index] = map;
+      }
+    }
     final revealBytes = <ExportedTextState, Uint8List>{};
     for (final state in _revealStates(layer)) {
-      final length = state.revealedLength!;
-      final map = byLength[length] ?? await captureMap(revealedLength: length);
+      final map = await captureMap(state);
       if (map == null) return null;
-      revealBytes[state] = byLength[length] = map;
+      revealBytes[state] = map;
     }
     return ExportedLayerGlass(
       glass: glass,
@@ -1243,6 +1269,7 @@ class Layer {
         bytes: bytes,
         logicalSize: logicalSize,
         boxSize: boxSize,
+        highlightBytes: highlightBytes,
         revealBytes: revealBytes,
       ),
     );

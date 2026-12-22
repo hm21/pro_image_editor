@@ -268,6 +268,7 @@ void main() {
       animations: [animation],
       highlights: [highlight],
       highlightColor: const Color(0xFF00FF00),
+      highlightStyle: const TextHighlightStyle(scale: 1.3),
     );
 
     testWidgets('keeps the time range, animations and highlights', (
@@ -280,6 +281,7 @@ void main() {
       expect(result?.animations, [animation]);
       expect(result?.highlights, [highlight]);
       expect(result?.highlightColor, const Color(0xFF00FF00));
+      expect(result?.highlightStyle, const TextHighlightStyle(scale: 1.3));
     });
 
     testWidgets('drops the highlights when the text changes', (tester) async {

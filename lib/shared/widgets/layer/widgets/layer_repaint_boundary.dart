@@ -39,11 +39,15 @@ typedef LayerEffectFrameRenderer =
 typedef LayerPaintStateRenderer =
     Future<ui.Image> Function(double pixelRatio, double drawnFraction);
 
-/// Renders the map of a text cut from glass at [pixelRatio], with only the
-/// first [revealedLength] UTF-16 code units of its text there (all of it when
-/// it is `null`), see `ExportedLayerGlass.map`.
+/// Renders the map of a text cut from glass at [pixelRatio], in the state
+/// [LayerTextStateRenderer] draws for [highlightIndex] and [revealedLength],
+/// see `ExportedLayerGlass.map`.
 typedef LayerGlassMapRenderer =
-    Future<ui.Image> Function(double pixelRatio, {int? revealedLength});
+    Future<ui.Image> Function(
+      double pixelRatio, {
+      int? highlightIndex,
+      int? revealedLength,
+    });
 
 /// The repaint boundary a layer's content paints into — what
 /// `Layer.captureAsPng` reads through `Layer.repaintBoundaryKey`.

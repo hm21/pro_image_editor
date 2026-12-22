@@ -149,6 +149,17 @@ class TextCurve {
       ..translate(-pivot.dx, -pivot.dy);
   }
 
+  /// Moves [canvas], moved by [transformCanvas] for a piece turning around
+  /// [from], as if that piece turned around [to] instead.
+  void moveCanvas(Canvas canvas, {required Offset from, required Offset to}) {
+    final placed = map(from);
+    canvas
+      ..translate(from.dx, from.dy)
+      ..rotate(-angleAt(from.dx))
+      ..translate(-placed.dx, -placed.dy);
+    transformCanvas(canvas, to);
+  }
+
   /// [path] of the straight layout bent along the curve.
   ///
   /// Its outline is followed in steps short enough that the bent outline
@@ -221,9 +232,14 @@ class TextCurvePiece {
   ///
   /// Spaces draw nothing and are left out, unless [keepSpaces] keeps them
   /// for what they do draw, such as an underline or a background.
+  ///
+  /// Letters that join are kept together, except at the offsets in [breaks]:
+  /// a script that writes its words without spaces, such as Khmer, would
+  /// otherwise make a whole sentence one piece.
   static List<TextCurvePiece> split(
     TextPainter painter, {
     required bool keepSpaces,
+    Set<int> breaks = const {},
   }) {
     final plainText = painter.plainText;
     final pieces = <TextCurvePiece>[];
@@ -244,7 +260,8 @@ class TextCurvePiece {
         } else if (joins &&
             ranges.isNotEmpty &&
             ranges.last.joins &&
-            ranges.last.end == offset) {
+            ranges.last.end == offset &&
+            !breaks.contains(offset)) {
           // Kept with the letters it joins, so they are shaped together.
           ranges.last = (
             start: ranges.last.start,

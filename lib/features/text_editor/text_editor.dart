@@ -494,6 +494,7 @@ class TextEditorState extends State<TextEditor>
         // were made for.
         highlights: original?.text == text ? original?.highlights : null,
         highlightColor: original?.highlightColor ?? kDefaultTextHighlightColor,
+        highlightStyle: original?.highlightStyle ?? const TextHighlightStyle(),
       );
 
       Navigator.of(context).pop(layer);

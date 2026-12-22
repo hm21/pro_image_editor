@@ -29,7 +29,8 @@ class TextLayerEffectLetter {
   ///
   /// Where the text is bent, this is where the letter would stand on a
   /// straight line; [TextLayerEffectContent.paintLetters] moves it from there
-  /// onto the curve.
+  /// onto the curve. It likewise makes room for a highlight that is drawn in
+  /// another size, see `TextHighlightStyle.scale`.
   final Rect rect;
 
   /// The y position the letter stands on.
@@ -74,7 +75,8 @@ abstract class TextLayerEffectContent {
     paintGlyphs(canvas);
   }
 
-  /// Draws the background behind the text, if it has one.
+  /// Draws the background behind the text, if it has one, and the box and the
+  /// line a `TextLayer.highlightStyle` gives the active highlight.
   void paintBackground(Canvas canvas);
 
   /// Draws the shadows of the text and of the look.

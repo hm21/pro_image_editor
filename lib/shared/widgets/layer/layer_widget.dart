@@ -767,8 +767,9 @@ class _LayerContentItem extends StatelessWidget {
         glass: glass,
         renderGlassMap: glass == null
             ? null
-            : (pixelRatio, {revealedLength}) => renderText(
+            : (pixelRatio, {highlightIndex, revealedLength}) => renderText(
                 pixelRatio,
+                highlightIndex: highlightIndex,
                 revealedLength: revealedLength,
                 asGlassMap: true,
                 glassMask: glassMask,
