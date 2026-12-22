@@ -651,6 +651,26 @@ void main() {
         expect(step(boxed, plain).highlightStyle, const TextHighlightStyle());
       });
 
+      test('the style round-trips through minified keys', () {
+        const style = TextHighlightStyle(
+          boxColor: Color(0xFFFFF140),
+          underlineColor: Color(0xFF00FF00),
+          scale: 1.5,
+          visibility: TextHighlightVisibility.upToHighlight,
+        );
+        final minifier = EditorKeyMinifier(enableMinify: true);
+        final map = highlightedLayer().copyWith(highlightStyle: style).toMap();
+        final minified = {
+          for (final entry in map.entries)
+            minifier.convertLayerKey(entry.key): entry.value,
+        };
+
+        expect(minified, isNot(contains('highlightStyle')));
+        final restored =
+            Layer.fromMap(minified, minifier: minifier) as TextLayer;
+        expect(restored.highlightStyle, style);
+      });
+
       test('toMap writes the highlights and their color', () {
         final map = highlightedLayer().toMap();
 

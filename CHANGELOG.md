@@ -2,6 +2,7 @@
 
 ## 14.37.0
 - **FEAT**(layers): `TextLayer.highlightStyle` makes the active entry of `TextLayer.highlights` stand out beyond its color: with a rounded box behind it, a line under it or a larger size, or by showing only the text up to it or the highlight alone. The layer keeps its size as the highlights change, and `Layer.captureAllLayers` captures them the way the editor shows them.
+- **FIX**(text-editor): The background of centered and right-aligned text that is typed out line by line stays behind each line.
 
 ## 14.36.0
 - **FEAT**(text-editor): A `CustomTextLayerEffect` that sets `paintsContent` draws a text from its parts: `paintContent` gets a `TextLayerEffectContent` with the background, the shadows, the shape and the fill of the letters, the lines, and every letter to move, leave out, replace or recolor on its own, bent text included.

@@ -112,10 +112,17 @@ class RoundedBackgroundTextPainter extends CustomPainter {
   /// The part of the text that stands out, such as the word of a caption that
   /// is being spoken, or `null` for none.
   ///
-  /// Its marks are drawn between the shadows and the glyphs. One that is
-  /// larger than the rest of the text is drawn letter by letter, so it needs
-  /// [createLetters] and otherwise keeps the size of the text.
+  /// Its marks are drawn between the shadows and the glyphs. One of another
+  /// size than the rest of the text is drawn letter by letter, so it needs
+  /// [createLetters].
   final TextHighlightPlacement? highlight;
+
+  /// The [highlight] the rest of the text moves apart for, or `null` when
+  /// every letter stands where the text has it.
+  TextHighlightPlacement? get _resizedHighlight =>
+      createLetters != null && (highlight?.resizesAmongText ?? false)
+      ? highlight
+      : null;
 
   /// The size of the fixed box the text is laid out in, or `null` when the
   /// background follows the lines.
@@ -288,6 +295,7 @@ class RoundedBackgroundTextPainter extends CustomPainter {
     final cutLines = revealedOnly && visible != null
         ? _cutToVisible(helpers, visible)
         : const <int>{};
+    if (revealedOnly) _growForHighlight(helpers);
 
     double? firstMaximalWidth;
 
@@ -349,6 +357,18 @@ class RoundedBackgroundTextPainter extends CustomPainter {
       );
       if (hasNoLineBefore) continue;
 
+      // Justified lines share their start also when one of them is cut.
+      final isCut =
+          textAlign != TextAlign.justify &&
+          (cutLines.contains(index) || cutLines.contains(index - 1));
+      if (isCut) {
+        // Lines that do not meet have no corner between them.
+        final lineBefore = helpers[index - 1];
+        if (startX >= lineBefore.endX + paddingHorizontal ||
+            endX <= lineBefore.startX - paddingHorizontal) {
+          continue;
+        }
+      }
       if (!isLeftAlign) {
         _createInnerRoundingLeft(
           path: cornerPath,
@@ -359,6 +379,7 @@ class RoundedBackgroundTextPainter extends CustomPainter {
           radius: radius,
           index: index,
           helpers: helpers,
+          isCut: isCut,
         );
       }
       if (!isRightAlign) {
@@ -371,6 +392,7 @@ class RoundedBackgroundTextPainter extends CustomPainter {
           radius: radius,
           index: index,
           helpers: helpers,
+          isCut: isCut,
         );
       }
     }
@@ -415,6 +437,25 @@ class RoundedBackgroundTextPainter extends CustomPainter {
     return cut;
   }
 
+  /// Widens every line of [helpers] that moved apart for a [highlight] of
+  /// another size.
+  void _growForHighlight(List<LineMetricsModel> helpers) {
+    final highlight = _resizedHighlight;
+    if (highlight == null) return;
+    for (final line in highlight.lines) {
+      final helper = helpers[line.index];
+      if (helper.isEmpty) continue;
+      final (:left, :right) = highlight.grow(
+        line,
+        left: helper.startX,
+        right: helper.endX,
+      );
+      helper
+        ..overrideX = left
+        ..overrideWidth = right - left;
+    }
+  }
+
   void _connectSimilarLineWidth({
     required bool isCenterAlign,
     required LineMetricsModel info,
@@ -432,8 +473,16 @@ class RoundedBackgroundTextPainter extends CustomPainter {
 
       /// Check first if it's necessary to calculate the minimum width
       double lineDifference = currentLine.rawWidth - nextLine.rawWidth;
-      bool shouldConnect = lineDifference.abs() < maxLineDifference;
-      return shouldConnect;
+      if (lineDifference.abs() >= maxLineDifference) return false;
+
+      // Of two whole lines the wider one reaches past the other at both ends.
+      // A line that shows only in part may start and end somewhere else.
+      const tolerance = 0.5;
+      final (wider, other) = lineDifference < 0
+          ? (nextLine, currentLine)
+          : (currentLine, nextLine);
+      return wider.startX <= other.startX + tolerance &&
+          wider.endX >= other.endX - tolerance;
     }
 
     if (!shouldConnect(index)) return;
@@ -474,23 +523,25 @@ class RoundedBackgroundTextPainter extends CustomPainter {
     }
   }
 
-  double _calculateAdaptiveRadius({
+  /// How much further [info] reaches than [lineBefore], the line above it, at
+  /// its left end, or at its right end when [atRight].
+  ///
+  /// Whole lines share the end or the middle they are aligned to, so their
+  /// widths tell. When one of them [isCut] to a part of the text it may not,
+  /// and only the ends do.
+  double _overhang({
     required LineMetricsModel info,
-    required int index,
-    required double radius,
-    required List<LineMetricsModel> helpers,
+    required LineMetricsModel lineBefore,
+    required bool atRight,
+    required bool isCut,
   }) {
-    final lineBefore = helpers[index - 1];
-
-    double lineDifference = (info.rawWidth - lineBefore.rawWidth).abs();
-
-    if (textAlign == TextAlign.center) {
-      lineDifference /= 4;
-    } else {
-      lineDifference /= 2;
+    if (isCut) {
+      return atRight
+          ? info.endX - lineBefore.endX
+          : lineBefore.startX - info.startX;
     }
-
-    return min(radius, lineDifference);
+    final difference = info.rawWidth - lineBefore.rawWidth;
+    return textAlign == TextAlign.center ? difference / 2 : difference;
   }
 
   void _drawInnerRoundingPath({
@@ -527,6 +578,7 @@ class RoundedBackgroundTextPainter extends CustomPainter {
     required double radius,
     required int index,
     required List<LineMetricsModel> helpers,
+    required bool isCut,
   }) {
     final lineBefore = helpers[index - 1];
     if (lineBefore.isEmpty) return;
@@ -534,14 +586,15 @@ class RoundedBackgroundTextPainter extends CustomPainter {
     final beforeStartX = lineBefore.startX - paddingHorizontal;
     final beforeY = lineBefore.endY + paddingVertical;
     final startX = info.startX - paddingHorizontal;
-    final r = _calculateAdaptiveRadius(
+    final overhang = _overhang(
       info: info,
-      index: index,
-      radius: radius,
-      helpers: helpers,
+      lineBefore: lineBefore,
+      atRight: false,
+      isCut: isCut,
     );
+    final r = min(radius, overhang.abs() / 2);
 
-    if (info.rawWidth > lineBefore.rawWidth) {
+    if (overhang > 0) {
       _drawInnerRoundingPath(
         path: path,
         from: Offset(beforeStartX, startY),
@@ -571,6 +624,7 @@ class RoundedBackgroundTextPainter extends CustomPainter {
     required double radius,
     required int index,
     required List<LineMetricsModel> helpers,
+    required bool isCut,
   }) {
     final lineBefore = helpers[index - 1];
     if (lineBefore.isEmpty) return;
@@ -578,14 +632,15 @@ class RoundedBackgroundTextPainter extends CustomPainter {
     final beforeEndX = lineBefore.endX + paddingHorizontal;
     final beforeY = lineBefore.endY + paddingVertical;
     final endX = info.endX + paddingHorizontal;
-    final r = _calculateAdaptiveRadius(
+    final overhang = _overhang(
       info: info,
-      index: index,
-      radius: radius,
-      helpers: helpers,
+      lineBefore: lineBefore,
+      atRight: true,
+      isCut: isCut,
     );
+    final r = min(radius, overhang.abs() / 2);
 
-    if (info.rawWidth > lineBefore.rawWidth) {
+    if (overhang > 0) {
       _drawInnerRoundingPath(
         path: path,
         from: Offset(beforeEndX, startY),
@@ -712,6 +767,15 @@ class RoundedBackgroundTextPainter extends CustomPainter {
     void Function(Canvas canvas)? paintMask,
   }) {
     final content = _PainterContent(this);
+    // Moves only the letters: neither the mask nor the bevel moves or grows
+    // with a highlight that is drawn on its own.
+    void paintLetters() {
+      canvas.save();
+      if (boxSize == null) _moveToLoneHighlight(canvas, hitBoxCorrectionOffset);
+      content.paintGlyphs(canvas);
+      canvas.restore();
+    }
+
     Paint channel(Color color) => Paint()
       ..colorFilter = ColorFilter.mode(color, BlendMode.srcIn)
       ..blendMode = BlendMode.plus;
@@ -719,7 +783,7 @@ class RoundedBackgroundTextPainter extends CustomPainter {
     canvas
       ..drawColor(const Color(0xFF000000), BlendMode.src)
       ..saveLayer(null, channel(const Color(0xFFFF0000)));
-    content.paintGlyphs(canvas);
+    paintLetters();
     if (paintMask != null) {
       canvas.saveLayer(null, Paint()..blendMode = BlendMode.dstIn);
       paintMask(canvas);
@@ -736,7 +800,7 @@ class RoundedBackgroundTextPainter extends CustomPainter {
             tileMode: TileMode.decal,
           ),
       );
-    content.paintGlyphs(canvas);
+    paintLetters();
     canvas.restore();
   }
 
@@ -789,8 +853,7 @@ class RoundedBackgroundTextPainter extends CustomPainter {
     }
 
     final background = _backgroundPath();
-    // Only the background of the whole text serves hit testing.
-    if (visibleRange == null) _cachedPath = background;
+    _cacheBackground(background);
     canvas
       ..translate(hitBoxCorrectionOffset.dx, hitBoxCorrectionOffset.dy)
       ..drawPath(background, painter);
@@ -803,26 +866,87 @@ class RoundedBackgroundTextPainter extends CustomPainter {
     final highlight = this.highlight;
     if (highlight == null || !highlight.isAlone) return;
     canvas.translate(offset.dx, offset.dy);
-    highlight.moveToCenter(canvas);
+    highlight.moveToCenter(
+      canvas,
+      curvedBounds?.center ?? painter.size.center(Offset.zero),
+    );
     canvas.translate(-offset.dx, -offset.dy);
   }
 
   /// Draws the text with the marks of [highlight] onto [canvas], which stands
   /// at the text.
   void _paintGlyphs(Canvas canvas) {
-    final highlight = this.highlight;
-    if (highlight != null &&
-        highlight.resizesAmongText &&
-        createLetters != null) {
-      _paintResizedHighlight(canvas, highlight);
+    _paintShadows(canvas);
+    _paintHighlightMarks(canvas);
+    _paintOutlineAndFill(canvas);
+  }
+
+  /// Draws the shadows of the text, with a [highlight] in its own size.
+  void _paintShadows(Canvas canvas) {
+    final isResized = _resizedHighlight != null;
+    _paintSilhouetteShadows(
+      canvas,
+      paintSilhouette: isResized ? _paintLetters : null,
+      staysInPlace: !isResized,
+    );
+  }
+
+  /// Draws the outline and the fill of the letters, those of a [highlight] in
+  /// its own size on top of the rest.
+  void _paintOutlineAndFill(Canvas canvas) {
+    if (_resizedHighlight == null) {
+      if (outlinePainter case final outline?) {
+        _paintText(canvas, outline, Offset.zero);
+      }
+      _paintText(canvas, painter, Offset.zero);
       return;
     }
-    _paintSilhouetteShadows(canvas);
-    _paintHighlightMarks(canvas);
-    if (outlinePainter case final outline?) {
-      _paintText(canvas, outline, Offset.zero);
+    for (final highlighted in const [false, true]) {
+      if (outlinePainter case final outline?) {
+        _paintLetters(canvas, outline, Offset.zero, highlighted: highlighted);
+      }
+      _paintLetters(canvas, painter, Offset.zero, highlighted: highlighted);
     }
-    _paintText(canvas, painter, Offset.zero);
+  }
+
+  /// Draws the fill of the letters alone.
+  void _paintFill(Canvas canvas) => _resizedHighlight == null
+      ? _paintText(canvas, painter, Offset.zero)
+      : _paintLetters(canvas, painter, Offset.zero);
+
+  /// Draws the letters of [textPainter] one by one at [offset], where a
+  /// [highlight] of another size leaves them.
+  ///
+  /// [highlighted] draws only those in the highlight, or only the others.
+  /// [where], [place] and [replace] are those of [CurvedTextRuns.paint];
+  /// [place] moves a letter from where the highlight leaves it.
+  void _paintLetters(
+    Canvas canvas,
+    TextPainter textPainter,
+    Offset offset, {
+    bool? highlighted,
+    bool Function(TextCurvePiece piece)? where,
+    void Function(Canvas canvas, TextCurvePiece piece)? place,
+    String? Function(TextCurvePiece piece)? replace,
+  }) {
+    final highlight = _resizedHighlight;
+    final runs = (_letters ??= createLetters?.call())?[textPainter];
+    runs?.paint(
+      canvas,
+      offset,
+      highlight == null || highlighted == null
+          ? where
+          : (piece) =>
+                highlight.holds(piece) == highlighted &&
+                (where?.call(piece) ?? true),
+      highlight == null
+          ? place
+          : (canvas, piece) {
+              highlight.placeLetter(canvas, piece);
+              place?.call(canvas, piece);
+            },
+      replace,
+    );
   }
 
   /// Draws the box and the line of [highlight], bent along [curve].
@@ -839,38 +963,6 @@ class RoundedBackgroundTextPainter extends CustomPainter {
       highlight.underlinePath(outlineWidth: outlineWidth),
       highlight.style.underlineColor,
     );
-  }
-
-  /// Draws the text with [highlight] in its own size on top of the rest, which
-  /// moves apart for it.
-  void _paintResizedHighlight(Canvas canvas, TextHighlightPlacement highlight) {
-    final content = _PainterContent(this);
-    final offset = hitBoxCorrectionOffset;
-    bool isHighlighted(TextLayerEffectLetter letter) {
-      final center = (letter.rect.shift(-offset)).center;
-      return highlight.lines.any((line) => line.rect.contains(center));
-    }
-
-    for (final highlighted in const [false, true]) {
-      if (highlighted) _paintHighlightMarks(canvas);
-      canvas
-        ..save()
-        ..translate(-offset.dx, -offset.dy);
-      content.paintLetters(
-        canvas,
-        where: (letter) => isHighlighted(letter) == highlighted,
-        place: (canvas, letter) {
-          canvas.translate(offset.dx, offset.dy);
-          highlight.placeLetter(
-            canvas,
-            letter.rect.shift(-offset),
-            isHighlighted: highlighted,
-          );
-          canvas.translate(-offset.dx, -offset.dy);
-        },
-      );
-      canvas.restore();
-    }
   }
 
   /// Draws every shadow of [silhouetteShadows] as the tinted, blurred
@@ -919,6 +1011,14 @@ class RoundedBackgroundTextPainter extends CustomPainter {
 
   /// The background of the whole text, which [hitTest] reads.
   Path? _cachedPath;
+
+  /// Keeps [background] for hit testing, unless it follows only a part of the
+  /// text or a [highlight] of another size.
+  void _cacheBackground(Path background) {
+    if (visibleRange == null && _resizedHighlight == null) {
+      _cachedPath = background;
+    }
+  }
 
   @override
   bool? hitTest(Offset position) {
@@ -1057,38 +1157,42 @@ class _PainterContent extends TextLayerEffectContent {
     canvas.restore();
   }
 
+  /// In the order the text is drawn in without a look: the marks of a
+  /// highlight lie above the shadows, which would darken them.
+  @override
+  void paint(Canvas canvas) {
+    _paintBackground(canvas);
+    _drawText(canvas, () => _painter._paintGlyphs(canvas));
+  }
+
   @override
   void paintBackground(Canvas canvas) {
+    _paintBackground(canvas);
+    _drawText(canvas, () => _painter._paintHighlightMarks(canvas));
+  }
+
+  void _paintBackground(Canvas canvas) {
     final paint = Paint()..color = _painter.backgroundColor;
     if (_painter.boxSize case final boxSize?) {
       canvas.drawRect(Offset.zero & boxSize, paint);
-      _drawText(canvas, () => _painter._paintHighlightMarks(canvas));
       return;
     }
     final background = _painter._backgroundPath();
-    // Only the background of the whole text serves hit testing.
-    if (_painter.visibleRange == null) _painter._cachedPath = background;
+    _painter._cacheBackground(background);
     canvas.drawPath(background.shift(_offset), paint);
-    _drawText(canvas, () => _painter._paintHighlightMarks(canvas));
   }
 
   @override
   void paintShadows(Canvas canvas) =>
-      _drawText(canvas, () => _painter._paintSilhouetteShadows(canvas));
+      _drawText(canvas, () => _painter._paintShadows(canvas));
 
   @override
-  void paintGlyphs(Canvas canvas) => _drawText(canvas, () {
-    if (_painter.outlinePainter case final outline?) {
-      _painter._paintText(canvas, outline, Offset.zero);
-    }
-    _painter._paintText(canvas, _painter.painter, Offset.zero);
-  });
+  void paintGlyphs(Canvas canvas) =>
+      _drawText(canvas, () => _painter._paintOutlineAndFill(canvas));
 
   @override
-  void paintFill(Canvas canvas) => _drawText(
-    canvas,
-    () => _painter._paintText(canvas, _painter.painter, Offset.zero),
-  );
+  void paintFill(Canvas canvas) =>
+      _drawText(canvas, () => _painter._paintFill(canvas));
 
   @override
   Rect get bounds {
@@ -1122,6 +1226,7 @@ class _PainterContent extends TextLayerEffectContent {
     if (_painter.visibleRange case final visible?) {
       _painter._cutToVisible(helpers, visible);
     }
+    _painter._growForHighlight(helpers);
     return [
       for (final line in helpers)
         if (!line.isEmpty)
@@ -1167,8 +1272,7 @@ class _PainterContent extends TextLayerEffectContent {
     final recolor = fillColor == null
         ? null
         : (Paint()..colorFilter = ColorFilter.mode(fillColor, BlendMode.srcIn));
-    final runs = _painter._letters ??= _painter.createLetters?.call();
-    if (runs == null) {
+    if (_painter.createLetters == null) {
       paintShadows(canvas);
       paintGlyphs(canvas);
       if (recolor != null) {
@@ -1189,6 +1293,7 @@ class _PainterContent extends TextLayerEffectContent {
       TextPainter textPainter,
       Offset offset, {
       bool? emoji,
+      bool? highlighted,
     }) {
       bool showsEmoji(TextCurvePiece piece) {
         final replacement = replace?.call(letters[piece.start]!);
@@ -1197,15 +1302,17 @@ class _PainterContent extends TextLayerEffectContent {
             : ScaledTextLines.isEmojiText(replacement);
       }
 
-      runs[textPainter]?.paint(
+      _painter._paintLetters(
         canvas,
+        textPainter,
         offset,
-        where == null && emoji == null
+        highlighted: highlighted,
+        where: where == null && emoji == null
             ? null
             : (piece) =>
                   (where?.call(letters[piece.start]!) ?? true) &&
                   (emoji == null || showsEmoji(piece) == emoji),
-        place == null
+        place: place == null
             ? null
             : (canvas, piece) {
                 // The letter is measured on the canvas of the effect, the
@@ -1214,28 +1321,47 @@ class _PainterContent extends TextLayerEffectContent {
                 place(canvas, letters[piece.start]!);
                 canvas.translate(_offset.dx, _offset.dy);
               },
-        replace == null ? null : (piece) => replace(letters[piece.start]!),
+        replace: replace == null
+            ? null
+            : (piece) => replace(letters[piece.start]!),
       );
     }
 
+    final isResized = _painter._resizedHighlight != null;
     _drawText(canvas, () {
       _painter._paintSilhouetteShadows(
         canvas,
         paintSilhouette: paintPass,
-        staysInPlace: place == null && replace == null,
+        staysInPlace: place == null && replace == null && !isResized,
       );
-      if (_painter.outlinePainter case final outline?) {
-        paintPass(canvas, outline, Offset.zero);
+      // A highlight in its own size lies on top of the rest.
+      for (final highlighted
+          in isResized ? const [false, true] : const [null]) {
+        if (_painter.outlinePainter case final outline?) {
+          paintPass(canvas, outline, Offset.zero, highlighted: highlighted);
+        }
+        final fill = _painter.painter;
+        if (recolor == null) {
+          paintPass(canvas, fill, Offset.zero, highlighted: highlighted);
+          continue;
+        }
+        canvas.saveLayer(null, recolor);
+        paintPass(
+          canvas,
+          fill,
+          Offset.zero,
+          emoji: false,
+          highlighted: highlighted,
+        );
+        canvas.restore();
+        paintPass(
+          canvas,
+          fill,
+          Offset.zero,
+          emoji: true,
+          highlighted: highlighted,
+        );
       }
-      final fill = _painter.painter;
-      if (recolor == null) {
-        paintPass(canvas, fill, Offset.zero);
-        return;
-      }
-      canvas.saveLayer(null, recolor);
-      paintPass(canvas, fill, Offset.zero, emoji: false);
-      canvas.restore();
-      paintPass(canvas, fill, Offset.zero, emoji: true);
     });
   }
 }

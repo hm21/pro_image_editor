@@ -65,10 +65,12 @@ class TextHighlightStyle {
 
   /// How large the highlighted text is drawn compared to the rest.
   ///
-  /// The lines keep their breaks: the text on either side of the highlight
-  /// moves apart to make room for it, and the layer reserves the room its
-  /// largest highlight takes, so it keeps its size as the highlights change.
-  /// A highlight never grows wider than the text may be.
+  /// The text on either side of the highlight moves apart to make room for
+  /// it, and the layer reserves the room its largest highlight takes, so it
+  /// keeps its size and its line breaks as the highlights change. A highlight
+  /// never grows wider than the text may be: lines wrap early enough to hold
+  /// it within `TextEditorConfigs.layerBounds`, and in a `TextLayer.box` it
+  /// grows only as far as its line has room.
   final double scale;
 
   /// How much of the text shows while a highlight is active.
