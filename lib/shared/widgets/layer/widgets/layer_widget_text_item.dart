@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '/core/models/editor_configs/text_editor_configs.dart';
 import '/core/models/layers/layer_mask.dart';
+import '/core/models/layers/text_highlight.dart';
 import '/core/models/layers/text_layer.dart';
 import '/core/models/layers/text_layer_effect.dart';
 import '/core/models/layers/text_layer_glass.dart';
@@ -318,6 +319,15 @@ class LayerWidgetTextItem extends StatefulWidget {
       effectReach:
           effect?.reachFor(renderedFontSize, shadows: ownShadows) ??
           Offset.zero,
+      highlights: [
+        for (final highlight in layer.highlights)
+          if (highlight.isValid) _highlightRange(layer, highlight),
+      ],
+      activeHighlight:
+          highlightIndex != null && highlightIndex < layer.highlights.length
+          ? _highlightRange(layer, layer.highlights[highlightIndex])
+          : null,
+      highlightStyle: layer.highlightStyle,
     );
   }
 
@@ -325,7 +335,8 @@ class LayerWidgetTextItem extends StatefulWidget {
   /// drawn in [TextLayer.highlightColor].
   ///
   /// Only the color changes, so the layout, and with it the layer's size, is
-  /// the same whichever highlight is active.
+  /// the same whichever highlight is active. What else makes it stand out,
+  /// see [TextLayer.highlightStyle], is painted by [RoundedBackgroundText].
   static TextSpan _highlightedSpan(
     TextLayer layer,
     TextStyle style,
@@ -336,9 +347,10 @@ class LayerWidgetTextItem extends StatefulWidget {
       return TextSpan(text: text, style: style);
     }
 
-    final highlight = layer.highlights[highlightIndex];
-    final start = highlight.start.clamp(0, text.length);
-    final end = highlight.end.clamp(start, text.length);
+    final TextRange(:start, :end) = _highlightRange(
+      layer,
+      layer.highlights[highlightIndex],
+    );
     if (start == end) return TextSpan(text: text, style: style);
 
     return TextSpan(
@@ -352,6 +364,13 @@ class LayerWidgetTextItem extends StatefulWidget {
         TextSpan(text: text.substring(end)),
       ],
     );
+  }
+
+  /// The part of the drawn text of [layer] that [highlight] covers.
+  static TextRange _highlightRange(TextLayer layer, TextHighlight highlight) {
+    final length = layer.displayText.length;
+    final start = highlight.start.clamp(0, length);
+    return TextRange(start: start, end: highlight.end.clamp(start, length));
   }
 
   @override

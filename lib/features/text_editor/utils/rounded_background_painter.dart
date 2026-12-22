@@ -10,6 +10,7 @@ import '/core/models/layers/text_layer_glass.dart';
 import '../models/line_metrics_model.dart';
 import 'scaled_text_lines.dart';
 import 'text_curve.dart';
+import 'text_highlight_placement.dart';
 
 /// A [CustomPainter] that paints text with a rounded background, optional
 /// padding, and an optional cursor indicator.
@@ -36,7 +37,8 @@ class RoundedBackgroundTextPainter extends CustomPainter {
     this.outlineColor = const Color(0xFF000000),
     this.silhouettePainters = const [],
     this.silhouetteShadows = const [],
-    this.visibleLength,
+    this.visibleRange,
+    this.highlight,
     this.boxSize,
     this.clipToBox = true,
     this.effectSpace = Offset.zero,
@@ -98,14 +100,22 @@ class RoundedBackgroundTextPainter extends CustomPainter {
   /// carries none itself, since a text shadow only follows the bare glyphs.
   final List<Shadow> silhouetteShadows;
 
-  /// How many UTF-16 code units of the text, from its start, are drawn, or
-  /// `null` when all of it is.
+  /// The part of the text that is drawn, in UTF-16 code units, or `null` when
+  /// all of it is.
   ///
   /// The background then only covers that part, so it grows with a text that
   /// types itself out: a line ends at its last drawn glyph and a line with
   /// none gets no background. Hit testing still covers the whole text, so the
   /// layer can be picked before its text has appeared.
-  final int? visibleLength;
+  final TextRange? visibleRange;
+
+  /// The part of the text that stands out, such as the word of a caption that
+  /// is being spoken, or `null` for none.
+  ///
+  /// Its marks are drawn between the shadows and the glyphs. One that is
+  /// larger than the rest of the text is drawn letter by letter, so it needs
+  /// [createLetters] and otherwise keeps the size of the text.
+  final TextHighlightPlacement? highlight;
 
   /// The size of the fixed box the text is laid out in, or `null` when the
   /// background follows the lines.
@@ -233,7 +243,7 @@ class RoundedBackgroundTextPainter extends CustomPainter {
   }
 
   /// The background behind the drawn text, or behind all of it when
-  /// [revealedOnly] is `false` (see [visibleLength]), bent along [curve].
+  /// [revealedOnly] is `false` (see [visibleRange]), bent along [curve].
   Path _backgroundPath({bool revealedOnly = true}) {
     final path = _buildBackgroundPath(revealedOnly: revealedOnly);
     return curve?.warp(path) ?? path;
@@ -246,7 +256,7 @@ class RoundedBackgroundTextPainter extends CustomPainter {
   Rect get backgroundBounds => _backgroundPath(revealedOnly: false).getBounds();
 
   /// The background behind the drawn text, or behind all of it when
-  /// [revealedOnly] is `false` (see [visibleLength]).
+  /// [revealedOnly] is `false` (see [visibleRange]).
   Path _buildBackgroundPath({bool revealedOnly = true}) {
     final metrics = painter.computeLineMetrics();
     if (metrics.isEmpty) return Path();
@@ -274,8 +284,9 @@ class RoundedBackgroundTextPainter extends CustomPainter {
 
     // Lines cut back to the part of them that is drawn; they end at that part
     // whatever the alignment.
-    final cutLines = revealedOnly && visibleLength != null
-        ? _cutToVisible(helpers, visibleLength!)
+    final visible = visibleRange;
+    final cutLines = revealedOnly && visible != null
+        ? _cutToVisible(helpers, visible)
         : const <int>{};
 
     double? firstMaximalWidth;
@@ -367,14 +378,14 @@ class RoundedBackgroundTextPainter extends CustomPainter {
     return Path.combine(PathOperation.union, path, cornerPath);
   }
 
-  /// Narrows every line of [helpers] to the glyphs among the first [visible]
-  /// UTF-16 code units, and empties a line with none, so it draws no
-  /// background. Returns the indices of the lines that were narrowed.
-  Set<int> _cutToVisible(List<LineMetricsModel> helpers, int visible) {
-    final boxes = visible <= 0
+  /// Narrows every line of [helpers] to the glyphs in [visible], and empties a
+  /// line with none, so it draws no background. Returns the indices of the
+  /// lines that were narrowed.
+  Set<int> _cutToVisible(List<LineMetricsModel> helpers, TextRange visible) {
+    final boxes = visible.isCollapsed
         ? const <TextBox>[]
         : painter.getBoxesForSelection(
-            TextSelection(baseOffset: 0, extentOffset: visible),
+            TextSelection(baseOffset: visible.start, extentOffset: visible.end),
           );
     final cut = <int>{};
     for (var i = 0; i < helpers.length; i++) {
@@ -667,6 +678,9 @@ class RoundedBackgroundTextPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    // The background follows a highlight that is drawn on its own, except for
+    // a box, which stays where it is.
+    if (boxSize == null) _moveToLoneHighlight(canvas, hitBoxCorrectionOffset);
     final effectPaint = this.effectPaint;
     if (effectPaint != null && effectPaint.effect.paintsContent) {
       effectPaint.paintContent(canvas, size, _PainterContent(this));
@@ -768,27 +782,95 @@ class RoundedBackgroundTextPainter extends CustomPainter {
       canvas
         ..drawRect(box, painter)
         ..translate(hitBoxCorrectionOffset.dx, hitBoxCorrectionOffset.dy);
-      _paintSilhouetteShadows(canvas);
-      if (outlinePainter case final outline?) {
-        _paintText(canvas, outline, Offset.zero);
-      }
-      _paintText(canvas, this.painter, Offset.zero);
+      _moveToLoneHighlight(canvas, Offset.zero);
+      _paintGlyphs(canvas);
       canvas.restore();
       return;
     }
 
     final background = _backgroundPath();
     // Only the background of the whole text serves hit testing.
-    if (visibleLength == null) _cachedPath = background;
+    if (visibleRange == null) _cachedPath = background;
     canvas
       ..translate(hitBoxCorrectionOffset.dx, hitBoxCorrectionOffset.dy)
       ..drawPath(background, painter);
+    _paintGlyphs(canvas);
+  }
 
+  /// Moves [canvas] so a [highlight] that is drawn on its own shows in the
+  /// center of the text, which stands at [offset] on it.
+  void _moveToLoneHighlight(Canvas canvas, Offset offset) {
+    final highlight = this.highlight;
+    if (highlight == null || !highlight.isAlone) return;
+    canvas.translate(offset.dx, offset.dy);
+    highlight.moveToCenter(canvas);
+    canvas.translate(-offset.dx, -offset.dy);
+  }
+
+  /// Draws the text with the marks of [highlight] onto [canvas], which stands
+  /// at the text.
+  void _paintGlyphs(Canvas canvas) {
+    final highlight = this.highlight;
+    if (highlight != null &&
+        highlight.resizesAmongText &&
+        createLetters != null) {
+      _paintResizedHighlight(canvas, highlight);
+      return;
+    }
     _paintSilhouetteShadows(canvas);
+    _paintHighlightMarks(canvas);
     if (outlinePainter case final outline?) {
       _paintText(canvas, outline, Offset.zero);
     }
-    _paintText(canvas, this.painter, Offset.zero);
+    _paintText(canvas, painter, Offset.zero);
+  }
+
+  /// Draws the box and the line of [highlight], bent along [curve].
+  void _paintHighlightMarks(Canvas canvas) {
+    final highlight = this.highlight;
+    if (highlight == null) return;
+    void draw(Path? path, Color? color) {
+      if (path == null || color == null) return;
+      canvas.drawPath(curve?.warp(path) ?? path, Paint()..color = color);
+    }
+
+    draw(highlight.boxPath, highlight.style.boxColor);
+    draw(
+      highlight.underlinePath(outlineWidth: outlineWidth),
+      highlight.style.underlineColor,
+    );
+  }
+
+  /// Draws the text with [highlight] in its own size on top of the rest, which
+  /// moves apart for it.
+  void _paintResizedHighlight(Canvas canvas, TextHighlightPlacement highlight) {
+    final content = _PainterContent(this);
+    final offset = hitBoxCorrectionOffset;
+    bool isHighlighted(TextLayerEffectLetter letter) {
+      final center = (letter.rect.shift(-offset)).center;
+      return highlight.lines.any((line) => line.rect.contains(center));
+    }
+
+    for (final highlighted in const [false, true]) {
+      if (highlighted) _paintHighlightMarks(canvas);
+      canvas
+        ..save()
+        ..translate(-offset.dx, -offset.dy);
+      content.paintLetters(
+        canvas,
+        where: (letter) => isHighlighted(letter) == highlighted,
+        place: (canvas, letter) {
+          canvas.translate(offset.dx, offset.dy);
+          highlight.placeLetter(
+            canvas,
+            letter.rect.shift(-offset),
+            isHighlighted: highlighted,
+          );
+          canvas.translate(-offset.dx, -offset.dy);
+        },
+      );
+      canvas.restore();
+    }
   }
 
   /// Draws every shadow of [silhouetteShadows] as the tinted, blurred
@@ -875,7 +957,8 @@ class RoundedBackgroundTextPainter extends CustomPainter {
         oldDelegate.hitBoxCorrectionOffset != hitBoxCorrectionOffset ||
         oldDelegate.textDirection != textDirection ||
         oldDelegate.outerRadius != outerRadius ||
-        oldDelegate.visibleLength != visibleLength ||
+        oldDelegate.visibleRange != visibleRange ||
+        oldDelegate.highlight != highlight ||
         oldDelegate.boxSize != boxSize ||
         oldDelegate.clipToBox != clipToBox ||
         !mapEquals(oldDelegate.scaledText, scaledText) ||
@@ -909,7 +992,8 @@ class RoundedBackgroundTextPainter extends CustomPainter {
         other.outlineColor == outlineColor &&
         listEquals(other.silhouettePainters, silhouettePainters) &&
         listEquals(other.silhouetteShadows, silhouetteShadows) &&
-        other.visibleLength == visibleLength &&
+        other.visibleRange == visibleRange &&
+        other.highlight == highlight &&
         other.boxSize == boxSize &&
         other.clipToBox == clipToBox &&
         mapEquals(other.scaledText, scaledText) &&
@@ -936,7 +1020,8 @@ class RoundedBackgroundTextPainter extends CustomPainter {
         outlineColor.hashCode ^
         Object.hashAll(silhouettePainters) ^
         Object.hashAll(silhouetteShadows) ^
-        visibleLength.hashCode ^
+        visibleRange.hashCode ^
+        highlight.hashCode ^
         boxSize.hashCode ^
         clipToBox.hashCode ^
         Object.hashAllUnordered(scaledText.values) ^
@@ -967,6 +1052,7 @@ class _PainterContent extends TextLayerEffectContent {
       canvas.clipRect(Offset.zero & boxSize);
     }
     canvas.translate(_offset.dx, _offset.dy);
+    if (boxSize != null) _painter._moveToLoneHighlight(canvas, Offset.zero);
     draw();
     canvas.restore();
   }
@@ -976,12 +1062,14 @@ class _PainterContent extends TextLayerEffectContent {
     final paint = Paint()..color = _painter.backgroundColor;
     if (_painter.boxSize case final boxSize?) {
       canvas.drawRect(Offset.zero & boxSize, paint);
+      _drawText(canvas, () => _painter._paintHighlightMarks(canvas));
       return;
     }
     final background = _painter._backgroundPath();
     // Only the background of the whole text serves hit testing.
-    if (_painter.visibleLength == null) _painter._cachedPath = background;
+    if (_painter.visibleRange == null) _painter._cachedPath = background;
     canvas.drawPath(background.shift(_offset), paint);
+    _drawText(canvas, () => _painter._paintHighlightMarks(canvas));
   }
 
   @override
@@ -1031,7 +1119,7 @@ class _PainterContent extends TextLayerEffectContent {
           textAlign: _painter.textAlign,
         ),
     ];
-    if (_painter.visibleLength case final visible?) {
+    if (_painter.visibleRange case final visible?) {
       _painter._cutToVisible(helpers, visible);
     }
     return [

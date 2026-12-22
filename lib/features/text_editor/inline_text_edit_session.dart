@@ -448,6 +448,7 @@ class InlineTextEditSession {
       box: editingBox(live),
       highlights: originalText == text ? live.highlights : null,
       highlightColor: live.highlightColor,
+      highlightStyle: live.highlightStyle,
     );
   }
 

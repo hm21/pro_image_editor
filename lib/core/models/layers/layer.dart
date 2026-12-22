@@ -46,6 +46,7 @@ export 'layer_mask_keyframe.dart';
 export 'paint_layer.dart';
 export 'text_gradient.dart';
 export 'text_highlight.dart';
+export 'text_highlight_style.dart';
 export 'text_layer.dart';
 export 'text_layer_box.dart';
 export 'text_layer_effect.dart';

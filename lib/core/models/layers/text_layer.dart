@@ -67,6 +67,7 @@ class TextLayer extends Layer {
     this.uppercase = false,
     List<TextHighlight>? highlights,
     this.highlightColor = kDefaultTextHighlightColor,
+    this.highlightStyle = const TextHighlightStyle(),
     super.offset,
     super.rotation,
     super.scale,
@@ -264,6 +265,12 @@ class TextLayer extends Layer {
       highlightColor: map[keyConverter('highlightColor')] != null
           ? Color(safeParseInt(map[keyConverter('highlightColor')]))
           : kDefaultTextHighlightColor,
+      highlightStyle: switch (map[keyConverter('highlightStyle')]) {
+        final Map<dynamic, dynamic> style => TextHighlightStyle.fromMap(
+          Map<String, dynamic>.from(style),
+        ),
+        _ => const TextHighlightStyle(),
+      },
     );
   }
 
@@ -445,6 +452,11 @@ class TextLayer extends Layer {
   /// The text color of the active entry in [highlights].
   Color highlightColor;
 
+  /// How the active entry in [highlights] stands out beyond its color: a box
+  /// behind it, a line under it, a larger size, or by hiding the text around
+  /// it. Nothing but the color changes by default.
+  TextHighlightStyle highlightStyle;
+
   /// The index of the entry in [highlights] that is active [time] into the
   /// video, or `null` when none is.
   ///
@@ -568,6 +580,10 @@ class TextLayer extends Layer {
       // adds highlights is stored as a diff and would import the default.
       if (highlightColor != kDefaultTextHighlightColor)
         'highlightColor': highlightColor.toHex(),
+      if (highlightStyle != const TextHighlightStyle())
+        'highlightStyle': highlightStyle.toMap(
+          maxDecimalPlaces: maxDecimalPlaces,
+        ),
       if (textStyle?.fontFamily != null) 'fontFamily': textStyle?.fontFamily,
       if (textStyle?.fontStyle != null) 'fontStyle': textStyle?.fontStyle!.name,
       if (textStyle?.fontWeight != null)
@@ -627,6 +643,12 @@ class TextLayer extends Layer {
         'highlights': highlights.map((h) => h.toMap()).toList(),
       if (paintLayer.highlightColor != highlightColor)
         'highlightColor': highlightColor.toHex(),
+      // The default is written too, so a style that is taken away does not
+      // come back from the previous step.
+      if (paintLayer.highlightStyle != highlightStyle)
+        'highlightStyle': highlightStyle.toMap(
+          maxDecimalPlaces: maxDecimalPlaces,
+        ),
       if (paintLayer.textStyle?.fontFamily != textStyle?.fontFamily)
         'fontFamily': textStyle?.fontFamily,
       // `null` is written when the style lost its value (here and for the
@@ -721,6 +743,7 @@ class TextLayer extends Layer {
     bool? uppercase,
     List<TextHighlight>? highlights,
     Color? highlightColor,
+    TextHighlightStyle? highlightStyle,
     bool? hit,
     bool? flipX,
     bool? flipY,
@@ -764,6 +787,7 @@ class TextLayer extends Layer {
       uppercase: uppercase ?? this.uppercase,
       highlights: highlights ?? this.highlights,
       highlightColor: highlightColor ?? this.highlightColor,
+      highlightStyle: highlightStyle ?? this.highlightStyle,
       offset: offset ?? this.offset,
       rotation: rotation ?? this.rotation,
       scale: scale ?? this.scale,
@@ -814,6 +838,13 @@ class TextLayer extends Layer {
       ..add(DiagnosticsProperty<TextStyle>('textStyle', textStyle))
       ..add(IterableProperty<TextHighlight>('highlights', highlights))
       ..add(ColorProperty('highlightColor', highlightColor))
+      ..add(
+        DiagnosticsProperty<TextHighlightStyle>(
+          'highlightStyle',
+          highlightStyle,
+          defaultValue: const TextHighlightStyle(),
+        ),
+      )
       ..add(DiagnosticsProperty<bool>('hasHit', hit));
   }
 }

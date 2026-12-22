@@ -6,12 +6,14 @@ import 'package:material_ui/material_ui.dart';
 
 import '/core/models/layers/layer_mask.dart';
 import '/core/models/layers/text_gradient.dart';
+import '/core/models/layers/text_highlight_style.dart';
 import '/core/models/layers/text_layer_box.dart';
 import '/core/models/layers/text_layer_effect.dart';
 import '/core/models/layers/text_layer_glass.dart';
 import '../../utils/rounded_background_painter.dart';
 import '../../utils/scaled_text_lines.dart';
 import '../../utils/text_curve.dart';
+import '../../utils/text_highlight_placement.dart';
 
 /// Creates a [RoundedBackgroundText] widget with plain text and optional
 /// styling.
@@ -50,6 +52,9 @@ class RoundedBackgroundText extends StatelessWidget {
     this.effectSlices = const [],
     this.effectPaint,
     this.effectReach = Offset.zero,
+    this.highlights = const [],
+    this.activeHighlight,
+    this.highlightStyle = const TextHighlightStyle(),
   }) : text = TextSpan(text: text, style: style);
 
   /// Creates a [RoundedBackgroundText] widget with rich text using
@@ -80,6 +85,9 @@ class RoundedBackgroundText extends StatelessWidget {
     this.effectSlices = const [],
     this.effectPaint,
     this.effectReach = Offset.zero,
+    this.highlights = const [],
+    this.activeHighlight,
+    this.highlightStyle = const TextHighlightStyle(),
   });
 
   /// A flag to enable or disable hitBox correction for the text.
@@ -223,6 +231,43 @@ class RoundedBackgroundText extends StatelessWidget {
   /// much, on top of its outline, so a capture of its bounds does not cut
   /// the effect off.
   final Offset effectReach;
+
+  /// Every part of [text] that [activeHighlight] may become, in UTF-16 code
+  /// units.
+  ///
+  /// The widget keeps the room the largest of them takes in [highlightStyle],
+  /// so its size does not change with the active one.
+  final List<TextRange> highlights;
+
+  /// The part of [text] that stands out in [highlightStyle], or `null` for
+  /// none. Its color comes from the spans of [text].
+  final TextRange? activeHighlight;
+
+  /// How [activeHighlight] stands out.
+  final TextHighlightStyle highlightStyle;
+
+  /// The part of [text] that is painted, see [visibleLength] and
+  /// [TextHighlightStyle.visibility], or `null` when all of it is.
+  TextRange? get _visibleRange {
+    final active = activeHighlight;
+    final highlighted = active != null && active.isValid && !active.isCollapsed
+        ? switch (highlightStyle.visibility) {
+            TextHighlightVisibility.all => null,
+            TextHighlightVisibility.upToHighlight => TextRange(
+              start: 0,
+              end: active.end,
+            ),
+            TextHighlightVisibility.onlyHighlight => active,
+          }
+        : null;
+    final length = visibleLength;
+    if (length == null) return highlighted;
+    if (highlighted == null) return TextRange(start: 0, end: max(0, length));
+    return TextRange(
+      start: highlighted.start,
+      end: max(highlighted.start, min(highlighted.end, length)),
+    );
+  }
 
   bool get _hasOutline => outlineWidth > 0 && outlineColor.a > 0;
 
@@ -406,6 +451,7 @@ class RoundedBackgroundText extends StatelessWidget {
     final shadows = style.shadows ?? const <Shadow>[];
     final hasOutline = _hasOutline;
     final maxLines = defaultTextStyle.maxLines;
+    final visibleRange = _visibleRange;
     final bend = curvature.isNaN ? 0.0 : curvature.clamp(-1.0, 1.0);
     // Only text spans can be cut into pieces, and the ellipsis of a line
     // limit is not part of the text.
@@ -427,8 +473,8 @@ class RoundedBackgroundText extends StatelessWidget {
         root = root.copyWith(foreground: fill);
       }
       // Hidden last, so no pass, the outline's included, paints that part.
-      if (visibleLength case final visible?) {
-        content = _hideAfter(content, visible);
+      if (visibleRange case final visible?) {
+        content = _hideOutside(content, visible);
       }
       return TextSpan(children: [content], style: root);
     }
@@ -500,9 +546,21 @@ class RoundedBackgroundText extends StatelessWidget {
     // An effect that draws the text from its parts gets the shadows as a part
     // of their own, apart from the glyphs. So does glass, whose shape is that
     // of the glyphs alone.
-    final takesApart = effectPaint?.effect.paintsContent ?? false;
+    // A highlight in another size is drawn letter by letter, apart from the
+    // rest of the text. That goes by the style rather than by the active
+    // highlight, so the shadows look the same with and without one.
+    final resizesHighlight =
+        highlights.isNotEmpty &&
+        highlightStyle.isScaled &&
+        highlightStyle.visibility != TextHighlightVisibility.onlyHighlight;
+    final takesApart =
+        (effectPaint?.effect.paintsContent ?? false) || resizesHighlight;
+    // The box and the line of a highlight lie between the shadows and the
+    // glyphs, so they get them apart as well.
+    final marksHighlight = highlights.isNotEmpty && highlightStyle.hasMark;
     final partedShadows =
-        (takesApart || effectPaint?.glass != null) && paintShadows;
+        (takesApart || marksHighlight || effectPaint?.glass != null) &&
+        paintShadows;
     final castsSilhouetteShadows =
         shadows.isNotEmpty &&
         (hasOutline || scaledShadows || curvedShadows || partedShadows);
@@ -583,9 +641,13 @@ class RoundedBackgroundText extends StatelessWidget {
 
     /// Leaves out the pieces that do not show yet.
     List<TextCurvePiece> shown(List<TextCurvePiece> pieces) {
-      final visible = visibleLength;
+      final visible = visibleRange;
       if (visible == null) return pieces;
-      return pieces.where((piece) => piece.start < visible).toList();
+      return pieces
+          .where(
+            (piece) => piece.start < visible.end && piece.end > visible.start,
+          )
+          .toList();
     }
 
     // Copied only when an effect asks for its letters.
@@ -695,9 +757,21 @@ class RoundedBackgroundText extends StatelessWidget {
       );
     }
 
+    /// Where [range] stands out in the laid out text, kept within [maxWidth].
+    TextHighlightPlacement? placeHighlight(TextRange? range, double maxWidth) =>
+        range == null
+        ? null
+        : TextHighlightPlacement.create(
+            painter,
+            range: range,
+            style: highlightStyle,
+            maxWidth: maxWidth,
+          );
+
     final overflowsBox = box?.overflow == TextLayerBoxOverflow.visible;
     RoundedBackgroundTextPainter createBackgroundPainter(
       Offset textOffset, {
+      required double highlightMaxWidth,
       Size? boxSize,
       _BentText? bent,
     }) {
@@ -720,7 +794,8 @@ class RoundedBackgroundText extends StatelessWidget {
         cursorWidth: cursorWidth,
         textDirection: Directionality.of(context),
         hitBoxCorrectionOffset: textOffset,
-        visibleLength: visibleLength,
+        visibleRange: visibleRange,
+        highlight: placeHighlight(activeHighlight, highlightMaxWidth),
         boxSize: boxSize,
         clipToBox: !overflowsBox,
         effectSpace: overflowsBox
@@ -752,7 +827,7 @@ class RoundedBackgroundText extends StatelessWidget {
                 castsShadows: castsSilhouetteShadows,
                 outline: hasOutline ? (outlineWidth, outlineColor) : null,
                 gradient: gradient,
-                visibleLength: visibleLength,
+                visibleRange: visibleRange,
                 direction: painter.textDirection,
                 textScale: textScale,
                 heightBehavior: painter.textHeightBehavior,
@@ -780,6 +855,7 @@ class RoundedBackgroundText extends StatelessWidget {
         return (
           painter: createBackgroundPainter(
             shift,
+            highlightMaxWidth: room.width,
             boxSize: box.size,
             bent: bent,
           ),
@@ -792,7 +868,11 @@ class RoundedBackgroundText extends StatelessWidget {
         freeHeight * box.verticalAlign.factor,
       );
       return (
-        painter: createBackgroundPainter(textOffset, boxSize: box.size),
+        painter: createBackgroundPainter(
+          textOffset,
+          highlightMaxWidth: room.width,
+          boxSize: box.size,
+        ),
         size: constraints.constrain(box.size),
       );
     }
@@ -823,6 +903,22 @@ class RoundedBackgroundText extends StatelessWidget {
       silhouette.layout(maxWidth: textMaxWidth);
     }
 
+    // The room the text has whatever its lines wrap at.
+    final highlightMaxWidth = max(
+      0.0,
+      min(maxWidth, softMaxWidth) - drawnMargin * 2,
+    );
+    var space = effectSpace;
+    if (highlightStyle.isScaled) {
+      var reach = Offset.zero;
+      for (final range in highlights) {
+        final placed = placeHighlight(range, highlightMaxWidth)?.reach;
+        if (placed == null) continue;
+        reach = Offset(max(reach.dx, placed.dx), max(reach.dy, placed.dy));
+      }
+      space += Offset(reach.dx.ceilToDouble(), reach.dy.ceilToDouble());
+    }
+
     if (bendText() case final bent?) {
       // The widget takes the size of the bent text, with the room around
       // it the straight text keeps: its background, which hit testing
@@ -830,17 +926,25 @@ class RoundedBackgroundText extends StatelessWidget {
       var bounds = bent.bounds;
       if (enableHitBoxCorrection) {
         bounds = bounds.expandToInclude(
-          createBackgroundPainter(Offset.zero, bent: bent).backgroundBounds,
+          createBackgroundPainter(
+            Offset.zero,
+            highlightMaxWidth: highlightMaxWidth,
+            bent: bent,
+          ).backgroundBounds,
         );
       }
       bounds = Rect.fromLTRB(
-        bounds.left - effectSpace.dx,
-        bounds.top - effectSpace.dy,
-        bounds.right + effectSpace.dx,
-        bounds.bottom + effectSpace.dy,
+        bounds.left - space.dx,
+        bounds.top - space.dy,
+        bounds.right + space.dx,
+        bounds.bottom + space.dy,
       );
       return (
-        painter: createBackgroundPainter(-bounds.topLeft, bent: bent),
+        painter: createBackgroundPainter(
+          -bounds.topLeft,
+          highlightMaxWidth: highlightMaxWidth,
+          bent: bent,
+        ),
         size: Size(
           bounds.width.clamp(0, constraints.maxWidth),
           bounds.height.clamp(0, constraints.maxHeight),
@@ -850,13 +954,14 @@ class RoundedBackgroundText extends StatelessWidget {
 
     return (
       painter: createBackgroundPainter(
-        Offset(horizontalSpace, verticalSpace) + effectSpace,
+        Offset(horizontalSpace, verticalSpace) + space,
+        highlightMaxWidth: highlightMaxWidth,
       ),
       size: Size(
         painter.width.clamp(0, constraints.maxWidth) +
-            (horizontalSpace + effectSpace.dx) * 2,
+            (horizontalSpace + space.dx) * 2,
         painter.height.clamp(0, constraints.maxHeight) +
-            (verticalSpace + effectSpace.dy) * 2,
+            (verticalSpace + space.dy) * 2,
       ),
     );
   }
@@ -1112,54 +1217,44 @@ class RoundedBackgroundText extends StatelessWidget {
     decoration: TextDecoration.none,
   );
 
-  /// A copy of [span] whose text after the first [visible] UTF-16 code units
-  /// is laid out in [_hiddenStyle].
+  /// A copy of [span] whose text outside [visible], a range of UTF-16 code
+  /// units, is laid out in [_hiddenStyle].
   ///
   /// The hidden style is merged into the style of every span it reaches,
   /// however deep, because a child's own paint would otherwise win over a
   /// parent's. A placeholder counts as one code unit and is left as it is.
-  static InlineSpan _hideAfter(InlineSpan span, int visible) {
-    var remaining = visible;
+  static InlineSpan _hideOutside(InlineSpan span, TextRange visible) {
+    var offset = 0;
 
     TextStyle hidden(TextStyle? style) =>
         (style ?? const TextStyle()).merge(_hiddenStyle);
 
     InlineSpan walk(InlineSpan span) {
       if (span is! TextSpan) {
-        remaining -= 1;
+        offset += 1;
         return span;
       }
       final text = span.text ?? '';
       final children = span.children;
-      if (remaining >= text.length && (children == null || children.isEmpty)) {
-        remaining -= text.length;
+      final start = (visible.start - offset).clamp(0, text.length);
+      final end = (visible.end - offset).clamp(start, text.length);
+      offset += text.length;
+      if (start == 0 &&
+          end == text.length &&
+          (children == null || children.isEmpty)) {
         return span;
       }
 
-      final parts = <InlineSpan>[];
-      if (text.isNotEmpty) {
-        if (remaining >= text.length) {
-          parts.add(TextSpan(text: text));
-        } else if (remaining <= 0) {
-          parts.add(TextSpan(text: text, style: hidden(span.style)));
-        } else {
-          parts
-            ..add(TextSpan(text: text.substring(0, remaining)))
-            ..add(
-              TextSpan(
-                text: text.substring(remaining),
-                style: hidden(span.style),
-              ),
-            );
-        }
-        remaining -= text.length;
-      }
-      for (final child in children ?? const <InlineSpan>[]) {
-        parts.add(walk(child));
-      }
       return TextSpan(
         style: span.style,
-        children: parts,
+        children: [
+          if (start > 0)
+            TextSpan(text: text.substring(0, start), style: hidden(span.style)),
+          if (end > start) TextSpan(text: text.substring(start, end)),
+          if (end < text.length)
+            TextSpan(text: text.substring(end), style: hidden(span.style)),
+          for (final child in children ?? const <InlineSpan>[]) walk(child),
+        ],
         recognizer: span.recognizer,
         mouseCursor: span.mouseCursor,
         onEnter: span.onEnter,

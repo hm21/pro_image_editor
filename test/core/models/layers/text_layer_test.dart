@@ -634,6 +634,23 @@ void main() {
         expect(layer.highlightIndexAt(const Duration(milliseconds: 300)), 1);
       });
 
+      test('a changed style survives a later history step, back to none', () {
+        const style = TextHighlightStyle(boxColor: Color(0xFFFFF140));
+        final plain = highlightedLayer();
+        final boxed = plain.copyWith(highlightStyle: style);
+
+        TextLayer step(TextLayer before, TextLayer after) =>
+            Layer.fromMap({
+                  ...before.toMap(),
+                  ...after.toMapFromReference(before),
+                })
+                as TextLayer;
+
+        expect(boxed.highlightStyle, style);
+        expect(step(plain, boxed).highlightStyle, style);
+        expect(step(boxed, plain).highlightStyle, const TextHighlightStyle());
+      });
+
       test('toMap writes the highlights and their color', () {
         final map = highlightedLayer().toMap();
 

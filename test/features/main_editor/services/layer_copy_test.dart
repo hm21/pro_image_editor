@@ -53,6 +53,15 @@ void main() {
       expect(duplicate.curvature, -0.4);
     });
 
+    test('keeps the highlight style of a text layer', () {
+      const style = TextHighlightStyle(scale: 1.3);
+      final layer = TextLayer(text: 'Lit', highlightStyle: style);
+
+      final copy = LayerCopyManager().copyLayer(layer) as TextLayer;
+
+      expect(copy.highlightStyle, style);
+    });
+
     test('keeps a text layer that does not wrap at the layer bounds', () {
       final layer = TextLayer(text: 'Wide', wrapAtLayerBounds: false);
 
