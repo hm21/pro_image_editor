@@ -104,6 +104,17 @@ class _LettersEffect extends _PartsEffect {
     ..paintLetters(canvas);
 }
 
+class _GlassEffect extends CustomTextLayerEffect {
+  const _GlassEffect();
+
+  @override
+  String get id => 'highlight-style-glass';
+
+  @override
+  TextLayerGlass? glassFor(TextLayerEffect effect, double fontSize) =>
+      const TextLayerGlass(refraction: 8, bevel: 2);
+}
+
 void main() {
   const highlightColor = Color(0xFFFFD60A);
   const markColor = Color(0xFFFF00FF);
@@ -120,7 +131,11 @@ void main() {
   bool isDrawn(int r, int g, int b, int a) => a > 0;
 
   setUpAll(() {
-    for (final effect in const [_PartsEffect(), _LettersEffect()]) {
+    for (final effect in const [
+      _PartsEffect(),
+      _LettersEffect(),
+      _GlassEffect(),
+    ]) {
       TextLayerEffect.registerCustom(effect);
     }
   });
@@ -530,6 +545,61 @@ void main() {
           closeTo(pillAround(image.boundsOf(isPlain)!).right, 1),
         );
       }
+    });
+  });
+
+  group('text cut from glass', () {
+    Future<ExportedLayer> exportGlass(
+      WidgetTester tester,
+      TextHighlightStyle style,
+    ) => export(
+      tester,
+      buildLayer(
+        'Hello world',
+        style,
+        effect: const TextLayerEffect.custom('highlight-style-glass'),
+      ),
+    );
+
+    testWidgets('has a map per highlight that changes its shape', (
+      tester,
+    ) async {
+      for (final style in const [
+        TextHighlightStyle(scale: 1.5),
+        TextHighlightStyle(visibility: TextHighlightVisibility.upToHighlight),
+        TextHighlightStyle(
+          scale: 1.5,
+          visibility: TextHighlightVisibility.onlyHighlight,
+        ),
+      ]) {
+        final exported = await exportGlass(tester, style);
+        final map = exported.glass!.map;
+        expect(map.frames, hasLength(exported.frames.length));
+
+        final images = await highlightsOf(tester, exported);
+        final maps = await highlightsOf(tester, map);
+        for (final index in [0, 1]) {
+          final letters = images[index].boundsOf(isLetter)!;
+          final glass = maps[index].boundsOf((r, g, b, a) => r > 0x7F)!;
+          expect(maps[index].size, images[index].size);
+          expect(glass.left, closeTo(letters.left, 1));
+          expect(glass.top, closeTo(letters.top, 1));
+          expect(glass.right, closeTo(letters.right, 1));
+          expect(glass.bottom, closeTo(letters.bottom, 1));
+        }
+      }
+    });
+
+    testWidgets('shares one map between highlights that only add color', (
+      tester,
+    ) async {
+      final exported = await exportGlass(
+        tester,
+        const TextHighlightStyle(boxColor: markColor),
+      );
+      expect(exported.highlightBytes, hasLength(2));
+      expect(exported.glass!.map.highlightBytes, isEmpty);
+      expect(exported.glass!.map.frames, hasLength(1));
     });
   });
 }

@@ -244,7 +244,9 @@ class ExportedLayerGlass {
 
   /// Where the glass is, exported like the layer itself: with its transforms,
   /// its [Layer.opacity] and its [Layer.mask], and one image per part of the
-  /// text a reveal shows, which [ExportedLayer.frames] lays out in time.
+  /// text a reveal shows and per highlight that moves or hides letters (see
+  /// [TextLayer.highlightStyle]), which [ExportedLayer.frames] lays out in
+  /// time.
   ///
   /// The images are opaque: red covers the picture with glass, green is how
   /// thick it is, and black leaves the picture as it is.
