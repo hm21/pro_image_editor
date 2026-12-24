@@ -164,10 +164,16 @@ class LayerMask {
   /// one, before it is turned.
   ///
   /// A point may lie outside the box, which only sets what the shape turns and
-  /// grows around. The outline is closed from the last point to the first;
-  /// where it crosses itself, everything it goes around shows. With fewer than
-  /// three points there is no shape, so nothing shows, or everything when the
-  /// mask is [invert]ed.
+  /// grows around. The outline is closed from the last point to the first, so
+  /// do not repeat the first one: a point on top of its neighbor stays a sharp
+  /// corner. Where the outline crosses itself, everything it goes around shows,
+  /// except where it does so as often one way as the other, which leaves a
+  /// hole. With fewer than three points there is no shape, so nothing shows, or
+  /// everything when the mask is [invert]ed.
+  ///
+  /// Pass a new list to change the points. A mask compares them by value, so
+  /// adding to a list that two masks share changes both, and neither the
+  /// preview nor the history sees a difference. [copyWith] takes a copy.
   ///
   /// Not used by any other shape.
   final List<Offset> points;
@@ -766,7 +772,7 @@ class LayerMask {
       rotation: rotation ?? this.rotation,
       feather: feather ?? this.feather,
       cornerRadius: cornerRadius ?? this.cornerRadius,
-      points: points ?? this.points,
+      points: points == null ? this.points : List.unmodifiable(points),
       invert: invert ?? this.invert,
       keyframes: keyframes == null
           ? this.keyframes

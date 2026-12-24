@@ -804,6 +804,66 @@ void main() {
       }
     });
 
+    test('rounds its corners part of the way, in its own box', () {
+      // A square from 50 to 150 on both axes. At 0.4 the corner is cut 20 px
+      // along each edge, and the curve passes 5 px from both of them.
+      final outline = arrow
+          .copyWith(
+            center: const Offset(0.5, 0.25),
+            size: const Size(0.5, 0.25),
+            cornerRadius: 0.4,
+            points: const [
+              Offset(0, 0),
+              Offset(1, 0),
+              Offset(1, 1),
+              Offset(0, 1),
+            ],
+          )
+          .outline(const Size(200, 400));
+
+      expect(outline.contains(const Offset(53, 53)), isFalse);
+      // A straight cut or a rounder corner would leave this out.
+      expect(outline.contains(const Offset(57, 57)), isTrue);
+      expect(outline.contains(const Offset(143, 143)), isTrue);
+    });
+
+    test('shows the middle of a star drawn in one line', () {
+      const star = LayerMask(
+        shape: LayerMaskShape.custom,
+        size: Size(1, 1),
+        points: [
+          Offset(0.5, 0),
+          Offset(0.8, 0.9),
+          Offset(0, 0.35),
+          Offset(1, 0.35),
+          Offset(0.2, 0.9),
+        ],
+      );
+
+      for (final roundness in [0.0, 0.3]) {
+        final outline = star
+            .copyWith(cornerRadius: roundness)
+            .outline(layerSize);
+
+        expect(
+          outline.contains(const Offset(50, 50)),
+          isTrue,
+          reason: 'corners $roundness',
+        );
+        expect(outline.contains(const Offset(50, 90)), isFalse);
+      }
+    });
+
+    test('keeps the points it was copied with', () {
+      final taps = [...arrow.points];
+      final before = arrow.copyWith(points: taps);
+
+      taps.add(const Offset(0.2, 0.2));
+
+      expect(before.points, arrow.points);
+      expect(arrow.copyWith(points: taps), isNot(before));
+    });
+
     test('has no area with fewer than three points', () {
       final line = arrow.copyWith(points: const [Offset(0, 0), Offset(1, 1)]);
 
