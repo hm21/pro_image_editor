@@ -48,6 +48,10 @@ enum LayerMaskShape {
   /// [LayerMask.size] does not apply; [LayerMask.feather] turns the edge into
   /// a gradient that fades the layer out.
   linear,
+
+  /// A shape of its own: the closed outline through [LayerMask.points], its
+  /// corners rounded by [LayerMask.cornerRadius].
+  custom,
 }
 
 /// Shows a [Layer] only inside a shape, or fades it out through a soft edge.
@@ -79,6 +83,7 @@ class LayerMask {
     this.rotation = 0,
     this.feather = 0,
     this.cornerRadius = 0,
+    this.points = const [],
     this.invert = false,
     this.keyframes = const [],
   }) : assert(feather >= 0, '[feather] must not be negative'),
@@ -113,6 +118,7 @@ class LayerMask {
         0.0,
         1.0,
       ),
+      points: _pointsFrom(map['points']),
       invert: map['invert'] == true,
       keyframes: sortLayerMaskKeyframes([
         for (final keyframe in map['keyframes'] as List? ?? const [])
@@ -146,8 +152,25 @@ class LayerMask {
   final double feather;
 
   /// How round the corners of a [LayerMaskShape.rectangle] are, from `0`
-  /// (square) to `1` (a radius of half the shorter side of its box).
+  /// (square) to `1` (a radius of half the shorter side of its box), and those
+  /// of a [LayerMaskShape.custom] shape, from `0` (straight edges from point
+  /// to point) to `1` (one smooth curve that touches the middle of every
+  /// edge).
   final double cornerRadius;
+
+  /// The corners of a [LayerMaskShape.custom] shape, in the order its outline
+  /// runs through them, in fractions of the shape's box: `(0, 0)` is the
+  /// top-left corner of the box [size] describes and `(1, 1)` its bottom-right
+  /// one, before it is turned.
+  ///
+  /// A point may lie outside the box, which only sets what the shape turns and
+  /// grows around. The outline is closed from the last point to the first;
+  /// where it crosses itself, everything it goes around shows. With fewer than
+  /// three points there is no shape, so nothing shows, or everything when the
+  /// mask is [invert]ed.
+  ///
+  /// Not used by any other shape.
+  final List<Offset> points;
 
   /// Whether the layer shows outside the shape instead of inside it.
   final bool invert;
@@ -156,10 +179,10 @@ class LayerMask {
   ///
   /// When not empty, the keyframes set the [center], [size], [rotation] and
   /// [feather] at every point of the layer's time range, and the mask's own
-  /// values only apply while it has none. The shape, its corners and whether
-  /// it is inverted stay as they are. [outline], [area], [paint] and the
-  /// images this mask renders draw its own values; draw [at] a moment to show
-  /// the mask the keyframes make there.
+  /// values only apply while it has none. The shape, its [points], its corners
+  /// and whether it is inverted stay as they are. [outline], [area], [paint]
+  /// and the images this mask renders draw its own values; draw [at] a moment
+  /// to show the mask the keyframes make there.
   final List<LayerMaskKeyframe> keyframes;
 
   /// Whether the mask has [keyframes].
@@ -178,6 +201,7 @@ class LayerMask {
       rotation: keyframe.rotation,
       feather: keyframe.feather,
       cornerRadius: cornerRadius,
+      points: points,
       invert: invert,
     );
   }
@@ -210,9 +234,9 @@ class LayerMask {
   /// size, rotation and softness of [geometry], adding one there when there is
   /// none.
   ///
-  /// [geometry] defaults to this mask's own values; its shape, corners and
-  /// inversion are taken over too, so the mask shows [geometry] at [time]. A
-  /// new keyframe takes [curve], or else the curve of the keyframe before it,
+  /// [geometry] defaults to this mask's own values; its shape, points, corners
+  /// and inversion are taken over too, so the mask shows [geometry] at [time].
+  /// A new keyframe takes [curve], or else the curve of the keyframe before it,
   /// so the change on either side keeps its easing; a replaced one keeps its
   /// own time and curve unless [curve] is given.
   LayerMask withKeyframeAt(
@@ -271,6 +295,7 @@ class LayerMask {
     rotation: rotation,
     feather: feather,
     cornerRadius: cornerRadius,
+    points: points,
     invert: invert,
     keyframes: sortLayerMaskKeyframes(keyframes),
   );
@@ -283,6 +308,7 @@ class LayerMask {
     rotation: other.rotation,
     feather: other.feather,
     cornerRadius: other.cornerRadius,
+    points: other.points,
     invert: other.invert,
     keyframes: keyframes,
   );
@@ -363,6 +389,54 @@ class LayerMask {
           rect.top + corner.dy * rect.height,
         ),
     ], true);
+
+  /// The closed outline through [points], in fractions of [rect], each corner
+  /// rounded by [roundness], from 0 to 1.
+  ///
+  /// A corner is cut off [roundness] of the way to the middle of the edges on
+  /// either side of it and bridged with a quadratic curve that bends towards
+  /// it. At 1 the curves meet in the middle of every edge and run into each
+  /// other smoothly. Measured along the edges rather than as a radius, so the
+  /// shape keeps its look when its box is stretched.
+  static Path _customOutline(List<Offset> points, double roundness, Rect rect) {
+    if (points.length < 3) return Path();
+    if (roundness <= 0) return _polygon(points, rect);
+    final corners = [
+      for (final point in points)
+        Offset(
+          rect.left + point.dx * rect.width,
+          rect.top + point.dy * rect.height,
+        ),
+    ];
+    final path = Path();
+    for (var i = 0; i < corners.length; i++) {
+      final corner = corners[i];
+      final previous = corners[(i - 1 + corners.length) % corners.length];
+      final next = corners[(i + 1) % corners.length];
+      final from = Offset.lerp(corner, previous, roundness / 2)!;
+      final to = Offset.lerp(corner, next, roundness / 2)!;
+      if (i == 0) {
+        path.moveTo(from.dx, from.dy);
+      } else {
+        path.lineTo(from.dx, from.dy);
+      }
+      path.quadraticBezierTo(corner.dx, corner.dy, to.dx, to.dy);
+    }
+    return path..close();
+  }
+
+  /// The points in [raw], written by [toMap] one coordinate after the other.
+  static List<Offset> _pointsFrom(Object? raw) {
+    if (raw is! List) return const [];
+    final values = [
+      for (final value in raw)
+        if (value is num) value.toDouble(),
+    ];
+    return List.unmodifiable([
+      for (var i = 0; i + 1 < values.length; i += 2)
+        Offset(values[i], values[i + 1]),
+    ]);
+  }
 
   /// A speech bubble filling [rect]: a body with round corners over its top
   /// four fifths, and below it a tail from the body's bottom edge, near its
@@ -509,6 +583,8 @@ class LayerMask {
         return _speechBubble(rect);
       case LayerMaskShape.linear:
         return Path()..addRect(rect);
+      case LayerMaskShape.custom:
+        return _customOutline(points, cornerRadius, rect);
     }
   }
 
@@ -660,6 +736,10 @@ class LayerMask {
     'rotation': rotation,
     'feather': feather,
     'cornerRadius': cornerRadius,
+    if (points.isNotEmpty)
+      'points': [
+        for (final point in points) ...[point.dx, point.dy],
+      ],
     'invert': invert,
     if (keyframes.isNotEmpty)
       'keyframes': [for (final keyframe in keyframes) keyframe.toMap()],
@@ -675,6 +755,7 @@ class LayerMask {
     double? rotation,
     double? feather,
     double? cornerRadius,
+    List<Offset>? points,
     bool? invert,
     List<LayerMaskKeyframe>? keyframes,
   }) {
@@ -685,6 +766,7 @@ class LayerMask {
       rotation: rotation ?? this.rotation,
       feather: feather ?? this.feather,
       cornerRadius: cornerRadius ?? this.cornerRadius,
+      points: points ?? this.points,
       invert: invert ?? this.invert,
       keyframes: keyframes == null
           ? this.keyframes
@@ -702,6 +784,7 @@ class LayerMask {
         other.rotation == rotation &&
         other.feather == feather &&
         other.cornerRadius == cornerRadius &&
+        listEquals(other.points, points) &&
         other.invert == invert &&
         listEquals(other.keyframes, keyframes);
   }
@@ -714,6 +797,7 @@ class LayerMask {
     rotation,
     feather,
     cornerRadius,
+    Object.hashAll(points),
     invert,
     Object.hashAll(keyframes),
   );
@@ -722,5 +806,5 @@ class LayerMask {
   String toString() =>
       'LayerMask(shape: ${shape.name}, center: $center, size: $size, '
       'rotation: $rotation, feather: $feather, cornerRadius: $cornerRadius, '
-      'invert: $invert, keyframes: $keyframes)';
+      'points: $points, invert: $invert, keyframes: $keyframes)';
 }

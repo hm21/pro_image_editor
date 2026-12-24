@@ -13,8 +13,8 @@ import 'layer.dart';
 /// own and on top of the item's own motion: before the first one it holds the
 /// first one's geometry, after the last one the last one's, and between two of
 /// them it travels from the earlier to the later one along the earlier one's
-/// [curve]. Its [LayerMask.shape], [LayerMask.cornerRadius] and
-/// [LayerMask.invert] do not change.
+/// [curve]. Its [LayerMask.shape], [LayerMask.points],
+/// [LayerMask.cornerRadius] and [LayerMask.invert] do not change.
 ///
 /// Everything is measured like the fields of [LayerMask], in fractions of the
 /// masked item's box, so the shape still moves, grows and turns with the item

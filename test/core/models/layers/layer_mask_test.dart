@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -60,7 +61,9 @@ void main() {
       test('fills the box of every unturned shape', () {
         const layerSize = Size(200, 400);
         for (final shape in LayerMaskShape.values) {
+          // A line, and a shape that fills what its points say.
           if (shape == LayerMaskShape.linear) continue;
+          if (shape == LayerMaskShape.custom) continue;
           final mask = LayerMask(
             shape: shape,
             center: const Offset(0.4, 0.6),
@@ -682,6 +685,163 @@ void main() {
         expect(layer.copyWith().mask, mask, reason: '${layer.runtimeType}');
       }
     });
+  });
+
+  group('$LayerMask with a custom shape', () {
+    // An arrow head pointing right, its notch in the middle of its left side.
+    const arrow = LayerMask(
+      shape: LayerMaskShape.custom,
+      size: Size(1, 1),
+      points: [Offset(0, 0), Offset(1, 0.5), Offset(0, 1), Offset(0.4, 0.5)],
+    );
+    const layerSize = Size(100, 100);
+
+    test('is written by toMap and read by fromMap, through JSON too', () {
+      final json = jsonDecode(jsonEncode(arrow.toMap()));
+
+      expect(LayerMask.fromMap(arrow.toMap()), arrow);
+      expect(LayerMask.fromMap(json as Map<String, dynamic>), arrow);
+      expect(
+        const LayerMask(shape: LayerMaskShape.star).toMap(),
+        isNot(contains('points')),
+      );
+    });
+
+    test('drops a coordinate without its partner', () {
+      final read = LayerMask.fromMap({
+        ...arrow.toMap(),
+        'points': const [0.1, 0.2, 0.3],
+      });
+
+      expect(read.points, const [Offset(0.1, 0.2)]);
+    });
+
+    test('counts its points for equality', () {
+      final moved = arrow.copyWith(
+        points: [const Offset(0.1, 0), ...arrow.points.skip(1)],
+      );
+
+      expect(moved, isNot(arrow));
+      expect(moved.copyWith(points: [...arrow.points]), arrow);
+      expect(
+        moved.copyWith(points: [...arrow.points]).hashCode,
+        arrow.hashCode,
+      );
+    });
+
+    test('keeps its points under keyframes', () {
+      final keyframed = arrow
+          .withKeyframeAt(Duration.zero)
+          .withKeyframeAt(
+            const Duration(seconds: 1),
+            geometry: arrow.copyWith(center: const Offset(0.7, 0.5)),
+          );
+
+      expect(keyframed.points, arrow.points);
+      expect(keyframed.at(const Duration(seconds: 1)).points, arrow.points);
+      expect(keyframed.still.points, arrow.points);
+    });
+
+    test('lays its points out in its box, turned with it', () {
+      final outline = arrow
+          .copyWith(
+            center: const Offset(0.5, 0.25),
+            size: const Size(0.5, 0.25),
+            rotation: math.pi / 2,
+          )
+          .outline(const Size(200, 400));
+
+      // Turned a quarter, the tip on the right points down.
+      final bounds = outline.getBounds();
+      expect(bounds.bottom, closeTo(150, 0.01));
+      expect(outline.contains(const Offset(100, 145)), isTrue);
+      expect(outline.contains(const Offset(60, 145)), isFalse);
+    });
+
+    test('may reach past its box', () {
+      final outline = arrow
+          .copyWith(
+            size: const Size(0.5, 0.5),
+            points: const [Offset(0, 0), Offset(1.5, 0.5), Offset(0, 1)],
+          )
+          .outline(layerSize);
+
+      expect(outline.getBounds().right, closeTo(100, 0.01));
+    });
+
+    test('runs from point to point with square corners', () {
+      final outline = arrow.outline(layerSize);
+
+      expect(outline.contains(const Offset(2, 2)), isTrue);
+      expect(outline.contains(const Offset(98, 50)), isTrue);
+      expect(outline.contains(const Offset(38, 50)), isFalse);
+    });
+
+    test('rounds its corners into one curve through the middle of every '
+        'edge', () {
+      final metric = arrow
+          .copyWith(cornerRadius: 1)
+          .outline(layerSize)
+          .computeMetrics()
+          .single;
+      final corners = [
+        for (final point in arrow.points)
+          Offset(point.dx * 100, point.dy * 100),
+      ];
+      double distanceTo(Offset point) {
+        var closest = double.infinity;
+        for (var at = 0.0; at < metric.length; at += 0.1) {
+          final position = metric.getTangentForOffset(at)!.position;
+          closest = math.min(closest, (position - point).distance);
+        }
+        return closest;
+      }
+
+      for (var i = 0; i < corners.length; i++) {
+        final next = corners[(i + 1) % corners.length];
+        expect(distanceTo(corners[i]), greaterThan(5));
+        expect(distanceTo((corners[i] + next) / 2), lessThan(0.2));
+      }
+    });
+
+    test('has no area with fewer than three points', () {
+      final line = arrow.copyWith(points: const [Offset(0, 0), Offset(1, 1)]);
+
+      expect(line.area(layerSize).getBounds().isEmpty, isTrue);
+      expect(
+        line.copyWith(invert: true).area(layerSize).getBounds(),
+        Offset.zero & layerSize,
+      );
+      expect(
+        line
+            .copyWith(cornerRadius: 1)
+            .outline(layerSize)
+            .computeMetrics()
+            .isEmpty,
+        isTrue,
+      );
+    });
+
+    for (final feather in [0.0, 0.05]) {
+      testWidgets(
+        'shows the layer inside its outline only, softness $feather',
+        (tester) async {
+          final bytes = (await tester.runAsync(() async {
+            final image = await arrow
+                .copyWith(feather: feather)
+                .toImage(layerSize);
+            final data = await image.toByteData();
+            image.dispose();
+            return data!.buffer.asUint8List();
+          }))!;
+          int alphaAt(int x, int y) => bytes[(y * 100 + x) * 4 + 3];
+
+          expect(alphaAt(60, 50), 255);
+          expect(alphaAt(15, 50), 0);
+          expect(alphaAt(90, 10), 0);
+        },
+      );
+    }
   });
 
   group('$LayerMask keyframes', () {

@@ -1,5 +1,8 @@
 # Changelog
 
+## 14.38.0
+- **FEAT**(layers): `LayerMaskShape.custom` masks a layer with a shape of its own: the closed outline through `LayerMask.points`, its corners rounded by `cornerRadius` from straight edges to one smooth curve. Softness, inversion and keyframes work as for the other shapes. A `switch` over `LayerMaskShape` has to handle the new value, and a picker built from `LayerMaskShape.values` has to give it points or leave it out: without at least three points it shows nothing.
+
 ## 14.37.0
 - **FEAT**(layers): `TextLayer.highlightStyle` makes the active entry of `TextLayer.highlights` stand out beyond its color: with a rounded box behind it, a line under it or a larger size, or by showing only the text up to it or the highlight alone. The layer keeps its size as the highlights change, and `Layer.captureAllLayers` captures them the way the editor shows them.
 - **FIX**(text-editor): The background of centered and right-aligned text that is typed out line by line stays behind each line.
