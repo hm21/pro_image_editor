@@ -21,6 +21,14 @@ import 'enums/export_import_enum.dart';
 import 'models/export_state_history_configs.dart';
 import 'utils/key_minifier.dart';
 
+/// A widget layer that is exported as an image, with the map that gets the
+/// position of that image.
+typedef _WidgetCapture = ({
+  Widget widget,
+  Size targetSize,
+  Map<String, dynamic> reference,
+});
+
 /// Class responsible for exporting the state history of the editor.
 ///
 /// This class allows you to export the state history of the editor,
@@ -36,11 +44,19 @@ class ExportStateHistory {
     required this._context,
     this._configs = const ExportEditorConfigs(),
     this.editorBodySize = Size.zero,
+    this._readLayout,
   });
 
   /// Editor body the layers were laid out in. Layer offsets on a cropped
   /// image depend on it. Empty when unknown.
   final Size editorBodySize;
+
+  /// Reads the sizes the layers are laid out with at the moment of the call.
+  ///
+  /// An open editor rescales the layers of [_stateHistory] in place when it is
+  /// resized, so [toMap] reads the sizes together with the layers. Without it,
+  /// [_imageInfos] and [editorBodySize] are used.
+  final ({ImageInfos imageInfos, Size editorBodySize}) Function()? _readLayout;
 
   /// The current position of the editor in the state history.
   ///
@@ -125,12 +141,21 @@ class ExportStateHistory {
   ///
   /// Returns a Map representing the state history of the editor,
   /// including layers, filters and other configurations.
+  ///
+  /// Throws a [StateError] when the editor is closed while widget layers
+  /// without export configs still wait to be captured.
   Future<Map<String, dynamic>> toMap() async {
+    // Read the layers and their sizes without an await in between. Otherwise
+    // a resize could rescale the layers that are still to be read.
+    final (:imageInfos, :editorBodySize) =
+        _readLayout?.call() ??
+        (imageInfos: _imageInfos, editorBodySize: this.editorBodySize);
+
     EditorKeyMinifier minifier = EditorKeyMinifier(
       enableMinify: _configs.enableMinify,
     );
     List<Map<String, dynamic>> history = [];
-    List<Uint8List> widgetRecords = [];
+    List<_WidgetCapture> captures = [];
     List<EditorStateHistory> changes = List.from(_stateHistory);
 
     if (changes.isNotEmpty) changes.removeAt(0);
@@ -194,10 +219,9 @@ class ExportStateHistory {
 
     /// Build Layers and filters
     for (EditorStateHistory element in changes) {
-      List<Map<String, dynamic>> layers = await _convertLayers(
+      List<Map<String, dynamic>> layers = _convertLayers(
         element: element,
-        widgetRecords: widgetRecords,
-        imageInfos: _imageInfos,
+        captures: captures,
         layerReferences: references,
         lastLayerStateHelper: lastLayerStateHelper,
       );
@@ -237,6 +261,9 @@ class ExportStateHistory {
           'meta'.toHistoryKey(minifier): element.meta,
       });
     }
+
+    final widgetRecords = await _captureWidgets(captures, imageInfos);
+
     references = minifier.convertReferenceKeys(references);
 
     var convertedLayer = minifier.convertLayerId(history, references);
@@ -256,17 +283,17 @@ class ExportStateHistory {
         'widgetRecords'.toMainKey(minifier): widgetRecords,
       if (references.isNotEmpty) 'references'.toMainKey(minifier): references,
       'imgSize'.toMainKey(minifier): {
-        'width'.toSizeKey(minifier): _imageInfos.rawSize.width.roundSmart(
+        'width'.toSizeKey(minifier): imageInfos.rawSize.width.roundSmart(
           maxDecimalPlaces,
         ),
-        'height'.toSizeKey(minifier): _imageInfos.rawSize.height.roundSmart(
+        'height'.toSizeKey(minifier): imageInfos.rawSize.height.roundSmart(
           maxDecimalPlaces,
         ),
       },
       'lastRenderedImgSize'.toMainKey(minifier): {
-        'width'.toSizeKey(minifier): _imageInfos.originalRenderedSize.width
+        'width'.toSizeKey(minifier): imageInfos.originalRenderedSize.width
             .roundSmart(maxDecimalPlaces),
-        'height'.toSizeKey(minifier): _imageInfos.originalRenderedSize.height
+        'height'.toSizeKey(minifier): imageInfos.originalRenderedSize.height
             .roundSmart(maxDecimalPlaces),
       },
       if (!editorBodySize.isEmpty)
@@ -281,27 +308,47 @@ class ExportStateHistory {
     };
   }
 
-  Future<List<Map<String, dynamic>>> _convertLayers({
+  /// Rasterizes the widgets of [captures] and writes the position of each
+  /// record into the reference of its layer.
+  Future<List<Uint8List>> _captureWidgets(
+    List<_WidgetCapture> captures,
+    ImageInfos imageInfos,
+  ) async {
+    final records = <Uint8List>[];
+    for (final (:widget, :targetSize, :reference) in captures) {
+      // Nothing renders the widget once the editor is gone, so the capture
+      // would never complete.
+      if (!_context.mounted) {
+        throw StateError('The editor was closed during the export');
+      }
+      final result = await _contentRecorderCtrl.captureWidget(
+        widget,
+        outputFormat: OutputFormat.png,
+        imageInfos: imageInfos,
+        targetSize: targetSize,
+      );
+      if (result != null) {
+        reference['recordPosition'] = records.length;
+        records.add(result);
+      } else {
+        reference.remove('recordPosition');
+      }
+    }
+    return records;
+  }
+
+  List<Map<String, dynamic>> _convertLayers({
     required EditorStateHistory element,
-    required List<Uint8List> widgetRecords,
-    required ImageInfos imageInfos,
+    required List<_WidgetCapture> captures,
     required Map<String, dynamic> layerReferences,
     required Map<String, dynamic> lastLayerStateHelper,
-  }) async {
+  }) {
     List<Map<String, dynamic>> convertedLayers = [];
-    void updateReference(Layer layer, {int? recordPosition}) {
-      if (recordPosition == null) {
-        layerReferences[layer.id] ??= layer.toMap(
-          maxDecimalPlaces: _configs.maxDecimalPlaces,
-          enableMinify: _configs.enableMinify,
-        );
-      } else {
-        layerReferences[layer.id] ??= (layer as WidgetLayer).toMap(
-          recordPosition: recordPosition,
-          maxDecimalPlaces: _configs.maxDecimalPlaces,
-          enableMinify: _configs.enableMinify,
-        );
-      }
+    void updateReference(Layer layer) {
+      layerReferences[layer.id] ??= layer.toMap(
+        maxDecimalPlaces: _configs.maxDecimalPlaces,
+        enableMinify: _configs.enableMinify,
+      );
       convertedLayers.add(
         layer.toMapFromReference(
           lastLayerStateHelper[layer.id] ?? layer,
@@ -338,18 +385,19 @@ class ExportStateHistory {
                 imageWidth,
           );
 
-          Uint8List? result = await _contentRecorderCtrl.captureWidget(
-            layer.widget,
-            outputFormat: OutputFormat.png,
-            imageInfos: imageInfos,
-            targetSize: targetSize,
+          final reference = widgetLayer.toMap(
+            // Replaced once the widget is captured.
+            recordPosition: -1,
+            maxDecimalPlaces: _configs.maxDecimalPlaces,
+            enableMinify: _configs.enableMinify,
           );
-          if (result != null) {
-            updateReference(widgetLayer, recordPosition: widgetRecords.length);
-            widgetRecords.add(result);
-          } else {
-            updateReference(widgetLayer);
-          }
+          layerReferences[widgetLayer.id] = reference;
+          captures.add((
+            widget: widgetLayer.widget,
+            targetSize: targetSize,
+            reference: reference,
+          ));
+          updateReference(widgetLayer);
         }
       }
 

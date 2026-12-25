@@ -12,14 +12,26 @@ Future<ImageInfos> decodeImageInfos({
   TransformConfigs? configs,
 }) async {
   var decodedImage = await decodeImageFromList(bytes);
-  Size rawSize = Size(
-    decodedImage.width.toDouble(),
-    decodedImage.height.toDouble(),
+  return fitImageInfos(
+    rawSize: Size(
+      decodedImage.width.toDouble(),
+      decodedImage.height.toDouble(),
+    ),
+    screenSize: screenSize,
+    configs: configs,
   );
+}
 
+/// Returns the infos of an image of [rawSize] that is fitted into
+/// [screenSize].
+ImageInfos fitImageInfos({
+  required Size rawSize,
+  required Size screenSize,
+  TransformConfigs? configs,
+}) {
   bool rotated = configs?.is90DegRotated == true;
-  int width = decodedImage.width;
-  int height = decodedImage.height;
+  num width = rawSize.width;
+  num height = rawSize.height;
 
   double calculatePixelRatio(num width, num height) {
     bool fitToHeight = screenSize.aspectRatio > (width / height);
@@ -33,7 +45,7 @@ Future<ImageInfos> decodeImageInfos({
 
   /// If the image is rotated we also flip the width/ height
   if (rotated) {
-    int hX = height;
+    num hX = height;
     height = width;
     width = hX;
   }

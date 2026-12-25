@@ -93,20 +93,25 @@ class MainEditorStateHistoryService {
   }
 
   /// Exports the current state history.
+  ///
+  /// [readImageInfos] returns the image infos that match the layers at the
+  /// moment it is called.
   ExportStateHistory exportStateHistory({
     ExportEditorConfigs configs = const ExportEditorConfigs(),
     required BuildContext context,
-    required ImageInfos imageInfos,
+    required ImageInfos Function() readImageInfos,
   }) {
     return ExportStateHistory(
       editorConfigs: this.configs,
       stateHistory: stateManager.stateHistory,
-      imageInfos: imageInfos,
+      imageInfos: readImageInfos(),
       editorPosition: stateManager.historyPointer,
       configs: configs,
       contentRecorderCtrl: controllers.screenshot,
       context: context,
       editorBodySize: sizesManager.bodySize,
+      readLayout: () =>
+          (imageInfos: readImageInfos(), editorBodySize: sizesManager.bodySize),
     );
   }
 

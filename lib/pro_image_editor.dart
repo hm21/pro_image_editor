@@ -69,7 +69,7 @@ export 'shared/services/content_recorder/utils/generate_high_quality_image.dart'
 
 /// Utils
 export 'shared/utils/converters.dart';
-export 'shared/utils/decode_image.dart';
+export 'shared/utils/decode_image.dart' hide fitImageInfos;
 export 'shared/widgets/color_picker/bar_color_picker.dart';
 export 'shared/widgets/reactive_widgets/reactive_custom_appbar.dart';
 export 'shared/widgets/reactive_widgets/reactive_custom_widget.dart';
