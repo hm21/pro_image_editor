@@ -26,6 +26,7 @@ import '/shared/mixins/editor_zoom.mixin.dart';
 import '/shared/services/content_recorder/widgets/content_recorder.dart';
 import '/shared/services/import_export/export_state_history.dart';
 import '/shared/services/layer_transform_generator.dart';
+import '/shared/utils/decode_image.dart' show fitImageInfos;
 import '/shared/utils/default_editor_theme.dart';
 import '/shared/utils/file_constructor_utils.dart';
 import '/shared/utils/transparent_image_generator_utils.dart';
@@ -488,6 +489,9 @@ class ProImageEditorState extends State<ProImageEditor>
 
   /// The pixel ratio of the device's screen.
   ImageInfos? _imageInfos;
+
+  /// The [SizesManager.lastScreenSize] that [_imageInfos] were decoded for.
+  Size? _imageInfosScreenSize;
 
   /// Indicates whether a sub-editor is currently open.
   bool isSubEditorOpen = false;
@@ -1344,6 +1348,7 @@ class ProImageEditorState extends State<ProImageEditor>
         pixelRatio: initSize.width / sizesManager.editorSize.width,
         isRotated: false,
       );
+      _imageInfosScreenSize = sizesManager.lastScreenSize;
 
       sizesManager.originalImageSize ??= _imageInfos!.rawSize;
       sizesManager.decodedImageSize = _imageInfos!.renderedSize;
@@ -1389,16 +1394,19 @@ class ProImageEditorState extends State<ProImageEditor>
       );
     }
 
-    _imageInfos =
-        imageInfos ??
-        await decodeImageInfos(
-          bytes: await editorImage!.safeByteArray(context),
-          screenSize: Size(
-            sizesManager.lastScreenSize.width,
-            sizesManager.bodySize.height,
-          ),
-          configs: transformConfigs ?? stateManager.transformConfigs,
-        );
+    var decodedFor = sizesManager.lastScreenSize;
+    if (imageInfos == null) {
+      final bytes = await editorImage!.safeByteArray(context);
+      // The editor can be resized while the image is read and decoded.
+      decodedFor = sizesManager.lastScreenSize;
+      imageInfos = await decodeImageInfos(
+        bytes: bytes,
+        screenSize: _imageArea,
+        configs: transformConfigs ?? stateManager.transformConfigs,
+      );
+    }
+    _imageInfos = imageInfos;
+    _imageInfosScreenSize = decodedFor;
     sizesManager.originalImageSize ??= _imageInfos!.rawSize;
     sizesManager.decodedImageSize = _imageInfos!.renderedSize;
 
@@ -1418,6 +1426,31 @@ class ProImageEditorState extends State<ProImageEditor>
     }
     if (mounted) setState(() {});
     mainEditorCallbacks?.handleUpdateUI();
+  }
+
+  /// The area an image is fitted into.
+  Size get _imageArea =>
+      Size(sizesManager.lastScreenSize.width, sizesManager.bodySize.height);
+
+  /// [infos] with the image size the layers are laid out against right now.
+  ///
+  /// A resize rescales the layers at once, but [decodeImage] only follows when
+  /// it ended. Until then this returns what [decodeImage] would set.
+  ImageInfos _matchLayerLayout(ImageInfos infos) {
+    // A blank canvas and a video that is not ready yet keep their own size,
+    // however large the editor is.
+    final hasFixedSize =
+        widget.blankSize != null || (_isVideoEditor && !_isVideoPlayerReady);
+    if (hasFixedSize ||
+        _imageArea.isEmpty ||
+        _imageInfosScreenSize == sizesManager.lastScreenSize) {
+      return infos;
+    }
+    return fitImageInfos(
+      rawSize: infos.rawSize,
+      screenSize: _imageArea,
+      configs: stateManager.transformConfigs,
+    );
   }
 
   void _calcAppBarHeight() {
@@ -3577,8 +3610,9 @@ class ProImageEditorState extends State<ProImageEditor>
     if (_imageInfos == null) throw ArgumentError('Failed to decode the image');
     if (!mounted) throw ArgumentError('Context unmounted');
 
+    final imageInfos = _imageInfos!;
     return _stateHistoryService.exportStateHistory(
-      imageInfos: _imageInfos!,
+      readImageInfos: () => _matchLayerLayout(_imageInfos ?? imageInfos),
       configs: configs,
       context: context,
     );

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mockito/mockito.dart';
@@ -17,6 +18,28 @@ class MockContentRecorderController extends Mock
     implements ContentRecorderController {}
 
 class MockBuildContext extends Mock implements BuildContext {}
+
+/// Answers each capture with the next of [results], after [onCapture] ran.
+class FakeContentRecorderController extends Fake
+    implements ContentRecorderController {
+  FakeContentRecorderController({required this.results, this.onCapture});
+
+  final List<Uint8List?> results;
+  final VoidCallback? onCapture;
+  int captures = 0;
+
+  @override
+  Future<Uint8List?> captureWidget(
+    Widget widget, {
+    required ImageInfos imageInfos,
+    Size? targetSize,
+    OutputFormat? outputFormat,
+  }) async {
+    await Future<void>.value();
+    onCapture?.call();
+    return results[captures++];
+  }
+}
 
 class DummyLayer extends Layer {
   DummyLayer(String id) : super(id: id, scale: 1.0);
@@ -162,6 +185,97 @@ void main() {
       expect(map.containsKey(minifier.convertMainKey('minify')), isTrue);
       expect(map.containsKey(minifier.convertMainKey('version')), isTrue);
       expect(map.containsKey(minifier.convertMainKey('history')), isTrue);
+    });
+
+    group('with widget layers that are captured', () {
+      Future<BuildContext> pumpContext(WidgetTester tester) async {
+        await tester.pumpWidget(const SizedBox());
+        return tester.element(find.byType(SizedBox));
+      }
+
+      ExportStateHistory exporterOf(
+        BuildContext context,
+        List<Layer> layers,
+        ContentRecorderController recorder, {
+        ({ImageInfos imageInfos, Size editorBodySize}) Function()? readLayout,
+      }) {
+        return ExportStateHistory(
+          editorConfigs: editorConfigs,
+          stateHistory: [
+            EditorStateHistory(),
+            EditorStateHistory(layers: layers),
+          ],
+          imageInfos: imageInfos,
+          editorPosition: 1,
+          contentRecorderCtrl: recorder,
+          context: context,
+          configs: const ExportEditorConfigs(enableMinify: false),
+          readLayout: readLayout,
+        );
+      }
+
+      testWidgets('toMap exports the layers and sizes it started with', (
+        tester,
+      ) async {
+        final layers = [
+          WidgetLayer(id: 'first', widget: const SizedBox()),
+          WidgetLayer(id: 'second', widget: const SizedBox()),
+          TextLayer(id: 'text', text: 'caption'),
+        ];
+        var size = const Size(50, 100);
+        // The editor is resized while the widgets are captured.
+        final recorder = FakeContentRecorderController(
+          results: [Uint8List(1), Uint8List(1)],
+          onCapture: () {
+            size *= 2;
+            for (final layer in layers) {
+              layer.scale *= 2;
+            }
+          },
+        );
+        final map = await exporterOf(
+          await pumpContext(tester),
+          layers,
+          recorder,
+          readLayout: () => (
+            imageInfos: imageInfos.copyWith(originalRenderedSize: size),
+            editorBodySize: size,
+          ),
+        ).toMap();
+
+        expect(recorder.captures, 2);
+        expect(size, const Size(200, 400));
+        const exported = {'width': 50.0, 'height': 100.0};
+        expect(map['lastRenderedImgSize'], exported);
+        expect(map['editorBodySize'], exported);
+        final references = map['references'] as Map<String, dynamic>;
+        expect(references, hasLength(3));
+        for (final reference in references.values) {
+          expect((reference as Map<String, dynamic>)['scale'], 1);
+        }
+      });
+
+      testWidgets('toMap points each layer to its own record', (tester) async {
+        final records = [Uint8List(1), Uint8List(2)];
+        final map = await exporterOf(
+          await pumpContext(tester),
+          [
+            WidgetLayer(id: 'a', widget: const SizedBox()),
+            WidgetLayer(id: 'failed', widget: const SizedBox()),
+            WidgetLayer(id: 'b', widget: const SizedBox()),
+          ],
+          FakeContentRecorderController(
+            results: [records.first, null, records.last],
+          ),
+        ).toMap();
+
+        expect(map['widgetRecords'], records);
+        final references = (map['references'] as Map<String, dynamic>).values
+            .cast<Map<String, dynamic>>()
+            .toList();
+        expect(references.map((el) => el['recordPosition']), [0, null, 1]);
+        expect(references[1].containsKey('recordPosition'), isFalse);
+      });
     });
   });
 }
