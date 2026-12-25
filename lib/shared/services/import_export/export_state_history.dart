@@ -141,6 +141,9 @@ class ExportStateHistory {
   ///
   /// Returns a Map representing the state history of the editor,
   /// including layers, filters and other configurations.
+  ///
+  /// Throws a [StateError] when the editor is closed while widget layers
+  /// without export configs still wait to be captured.
   Future<Map<String, dynamic>> toMap() async {
     // Read the layers and their sizes without an await in between. Otherwise
     // a resize could rescale the layers that are still to be read.
@@ -313,6 +316,11 @@ class ExportStateHistory {
   ) async {
     final records = <Uint8List>[];
     for (final (:widget, :targetSize, :reference) in captures) {
+      // Nothing renders the widget once the editor is gone, so the capture
+      // would never complete.
+      if (!_context.mounted) {
+        throw StateError('The editor was closed during the export');
+      }
       final result = await _contentRecorderCtrl.captureWidget(
         widget,
         outputFormat: OutputFormat.png,

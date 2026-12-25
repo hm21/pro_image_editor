@@ -1,7 +1,7 @@
 # Changelog
 
 ## 14.38.1
-- **FIX**(import-export): A history exported while the editor is being resized, for example while the keyboard closes, no longer comes back with layers that are too large or too small.
+- **FIX**(import-export): A history exported while the editor is being resized, for example while the keyboard closes, now matches one exported after the resize. Before, its layers came back too large or too small.
 
 ## 14.38.0
 - **FEAT**(layers): `LayerMaskShape.custom` masks a layer with a shape of its own: the closed outline through `LayerMask.points`, its corners rounded by `cornerRadius` from straight edges to one smooth curve. Softness, inversion and keyframes work as for the other shapes. A `switch` over `LayerMaskShape` has to handle the new value, and a picker built from `LayerMaskShape.values` has to give it points or leave it out: without at least three points it shows nothing.

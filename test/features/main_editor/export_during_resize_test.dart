@@ -83,6 +83,7 @@ void main() {
     )
     build, {
     Map<String, dynamic>? history,
+    LayerInteractionConfigs layerInteraction = const LayerInteractionConfigs(),
     bool waitUntilReady = true,
   }) async {
     final key = GlobalKey<ProImageEditorState>();
@@ -92,6 +93,7 @@ void main() {
         home: build(
           key,
           configs.copyWith(
+            layerInteraction: layerInteraction,
             stateHistory: StateHistoryConfigs(
               initStateHistory: history == null
                   ? null
@@ -109,6 +111,7 @@ void main() {
   Future<ProImageEditorState> pumpImageEditor(
     WidgetTester tester, {
     Map<String, dynamic>? history,
+    LayerInteractionConfigs layerInteraction = const LayerInteractionConfigs(),
   }) async {
     final bytes = (await tester.runAsync(makePng))!;
     return pumpEditor(
@@ -120,6 +123,7 @@ void main() {
         callbacks: callbacks,
       ),
       history: history,
+      layerInteraction: layerInteraction,
     );
   }
 
@@ -299,6 +303,18 @@ void main() {
       await settle(tester);
     });
 
+    testWidgets('keeps the resolution of a video that was resized before it '
+        'was ready', (tester) async {
+      setSurface(tester, fullScreen);
+      final (editor, _) = await pumpVideoEditor(tester, waitUntilReady: false);
+      // The resize ends in fake time, the video only gets ready in real time.
+      await tester.pump(const Duration(milliseconds: 100));
+      await settle(tester);
+
+      final history = ImportStateHistory.fromMap(await export(tester, editor));
+      expectSize(history.lastRenderedImgSize, rawSize);
+    });
+
     testWidgets('fits a video to its new resolution', (tester) async {
       setSurface(tester, fullScreen);
       final (editor, controller) = await pumpVideoEditor(tester);
@@ -359,5 +375,28 @@ void main() {
       await settle(tester);
       expect(history, await export(tester, editor));
     });
+  });
+
+  testWidgets('exportStateHistory keeps the image size when a toolbar hides', (
+    tester,
+  ) async {
+    setSurface(tester, fullScreen);
+    final editor = await pumpImageEditor(
+      tester,
+      layerInteraction: const LayerInteractionConfigs(
+        hideToolbarOnInteraction: true,
+        selectable: LayerInteractionSelectable.enabled,
+      ),
+    );
+    final body = editor.sizesManager.bodySize;
+    final before = ImportStateHistory.fromMap(await export(tester, editor));
+
+    // Selects the layer, which hides the toolbars. The body grows, but the
+    // layer is not rescaled.
+    await addText(tester, editor);
+    expect(editor.sizesManager.bodySize.height, greaterThan(body.height));
+    expect(editor.activeLayers.single.scale, 1);
+    final after = ImportStateHistory.fromMap(await export(tester, editor));
+    expectSize(after.lastRenderedImgSize, before.lastRenderedImgSize);
   });
 }

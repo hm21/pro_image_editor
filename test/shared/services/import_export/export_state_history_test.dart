@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -22,9 +24,14 @@ class MockBuildContext extends Mock implements BuildContext {}
 /// Answers each capture with the next of [results], after [onCapture] ran.
 class FakeContentRecorderController extends Fake
     implements ContentRecorderController {
-  FakeContentRecorderController({required this.results, this.onCapture});
+  FakeContentRecorderController({
+    required this.results,
+    this.onCapture,
+    this.waitFor,
+  });
 
   final List<Uint8List?> results;
+  final Future<void>? waitFor;
   final VoidCallback? onCapture;
   int captures = 0;
 
@@ -35,7 +42,7 @@ class FakeContentRecorderController extends Fake
     Size? targetSize,
     OutputFormat? outputFormat,
   }) async {
-    await Future<void>.value();
+    await waitFor;
     onCapture?.call();
     return results[captures++];
   }
@@ -275,6 +282,29 @@ void main() {
             .toList();
         expect(references.map((el) => el['recordPosition']), [0, null, 1]);
         expect(references[1].containsKey('recordPosition'), isFalse);
+      });
+
+      testWidgets('toMap throws when the editor closes during a capture', (
+        tester,
+      ) async {
+        final context = await pumpContext(tester);
+        final firstCapture = Completer<void>();
+        final recorder = FakeContentRecorderController(
+          results: [Uint8List(1), Uint8List(1)],
+          waitFor: firstCapture.future,
+        );
+        final expectation = expectLater(
+          exporterOf(context, [
+            WidgetLayer(id: 'a', widget: const SizedBox()),
+            WidgetLayer(id: 'b', widget: const SizedBox()),
+          ], recorder).toMap(),
+          throwsStateError,
+        );
+        await tester.pumpWidget(const Placeholder());
+        firstCapture.complete();
+        await expectation;
+        // Starting the second capture would wait for a frame that never comes.
+        expect(recorder.captures, 1);
       });
     });
   });
