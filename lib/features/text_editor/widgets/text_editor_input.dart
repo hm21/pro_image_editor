@@ -227,20 +227,23 @@ class _TextEditorInputState extends State<TextEditorInput>
       heroOnScreen,
       Offset.zero & hero.size,
     );
-    // The flight starts from the bounds of a turned hero, but on its way to one
+    // The flight leaves from the bounds of a turned hero, but on its way back
     // it moves their corner to the corner of the hero itself.
-    final flightCenter = isOpening
-        ? bounds.center
-        : MatrixUtils.transformPoint(heroOnScreen, Offset.zero) +
-              bounds.size.center(Offset.zero);
+    final landingCenter =
+        MatrixUtils.transformPoint(heroOnScreen, Offset.zero) +
+        bounds.size.center(Offset.zero);
+    final fieldOnScreen = (isOpening ? toHeroContext : fromHeroContext)
+        .findRenderObject()!
+        .getTransformTo(overlay);
 
     return _FlyingText(
       animation: animation,
       layer: layer,
-      fieldScale: widget.scaleFactor,
-      layerScale: heroOnScreen.getMaxScaleOnAxis(),
+      fieldScale: _scaleOf(fieldOnScreen),
+      layerScale: _scaleOf(heroOnScreen),
       heroRotation: atan2(heroOnScreen.entry(1, 0), heroOnScreen.entry(0, 0)),
-      offCenter: textCenter - flightCenter,
+      offCenter: textCenter - (isOpening ? bounds.center : landingCenter),
+      offLandingCenter: textCenter - landingCenter,
       // As the layer shows it on the image.
       child: InheritedTheme.captureAll(
         layerContext,
@@ -256,6 +259,13 @@ class _TextEditorInputState extends State<TextEditorInput>
       ),
     );
   }
+
+  /// How large [transform] shows a line of text.
+  ///
+  /// `Matrix4.getMaxScaleOnAxis` counts the z axis, which stays at `1`, and so
+  /// misses that something is shown smaller.
+  static double _scaleOf(Matrix4 transform) =>
+      Offset(transform.entry(0, 0), transform.entry(1, 0)).distance;
 
   /// The text the layer in [heroContext] shows, or `null` when it shows none.
   Element? _findText(BuildContext heroContext) {
@@ -432,6 +442,7 @@ class _FlyingText extends AnimatedWidget {
     required this.layerScale,
     required this.heroRotation,
     required this.offCenter,
+    required this.offLandingCenter,
     required this.child,
   }) : super(listenable: animation);
 
@@ -441,7 +452,7 @@ class _FlyingText extends AnimatedWidget {
   final double fieldScale;
 
   /// How much larger than laid out the layer shows its text, such as in an
-  /// editor that is zoomed in or fitted into its place.
+  /// editor that is zoomed in or fitted into its place, or below `1` smaller.
   final double layerScale;
 
   /// How far everything around the layer turns it, such as its keyframes.
@@ -449,6 +460,10 @@ class _FlyingText extends AnimatedWidget {
 
   /// How far the text lies from where the flight puts it at the layer.
   final Offset offCenter;
+
+  /// [offCenter] on the way back to the layer, which a flight that is turned
+  /// around before it reached the field goes as well.
+  final Offset offLandingCenter;
 
   /// The text at the size its layer has.
   final Widget child;
@@ -459,7 +474,11 @@ class _FlyingText extends AnimatedWidget {
   @override
   Widget build(BuildContext context) {
     // How much of the way is left to the layer: `0` at the field.
-    final share = 1 - (listenable as Animation<double>).value;
+    final animation = listenable as Animation<double>;
+    final share = 1 - animation.value;
+    final offCenter = animation.status == AnimationStatus.reverse
+        ? offLandingCenter
+        : this.offCenter;
     final scale = lerpDouble(fieldScale / layer.scale, layerScale, share)!;
     // Keyframes carry the opacity of a layer that has them.
     final opacity = layer.hasKeyframes ? 1.0 : layer.opacity;
