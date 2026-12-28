@@ -1,3 +1,6 @@
+import 'dart:math';
+import 'dart:ui' show lerpDouble;
+
 import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -6,6 +9,7 @@ import '/core/models/editor_configs/pro_image_editor_configs.dart';
 import '/core/models/layers/layer.dart';
 import '/shared/extensions/text_style_extension.dart';
 import '/shared/widgets/layer/widgets/layer_glass_box.dart';
+import '/shared/widgets/layer/widgets/layer_widget_text_item.dart';
 import 'rounded_background_text/rounded_background_text_field.dart';
 
 /// A widget for managing the text input in the text editor, providing a
@@ -132,6 +136,10 @@ class _TextEditorInputState extends State<TextEditorInput>
   /// The frame of [TextEditorInput.effect] the field shows.
   int _effectFrame = 0;
 
+  /// Keeps the field, with its focus and the keyboard, as it moves in and out
+  /// of the place [_buildPlaceholder] holds for it.
+  final _fieldKey = GlobalKey();
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -182,40 +190,94 @@ class _TextEditorInputState extends State<TextEditorInput>
     BuildContext fromHeroContext,
     BuildContext toHeroContext,
   ) {
-    final Hero toHero = toHeroContext.widget as Hero;
-
     final isOpening = flightDirection == HeroFlightDirection.push;
-
     if (isOpening) {
-      void animationStatusListener(AnimationStatus status) {
-        if (status == AnimationStatus.completed) {
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            widget.focusNode.requestFocus();
-          });
-          animation.removeStatusListener(animationStatusListener);
-        }
-      }
-
-      animation.addStatusListener(animationStatusListener);
+      // The field itself stays where it is, so it can be typed into at once.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) widget.focusNode.requestFocus();
+      });
     }
 
-    final shuttleChild = InheritedTheme.captureAll(
-      fromHeroContext,
-      toHero.child,
-    );
+    final layerContext = isOpening ? fromHeroContext : toHeroContext;
+    final text = _layerText(layerContext);
+    if (text == null) return (layerContext.widget as Hero).child;
 
-    return isOpening
-        ? SingleChildScrollView(
-            clipBehavior: Clip.none,
-            scrollDirection: Axis.horizontal,
-            child: IntrinsicWidth(
-              child: ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: widget.maxWidth),
-                child: shuttleChild,
-              ),
-            ),
-          )
-        : shuttleChild;
+    // The font sizes are what has to match at both ends. The boxes the text
+    // flies between do not say, as a selected layer has space around its text.
+    final fieldScale = widget.scaleFactor / text.layer.scale;
+    final layerScale = _scaleOnScreen(layerContext, flightContext);
+
+    return AnimatedBuilder(
+      animation: animation,
+      builder: (_, child) {
+        final share = 1 - animation.value;
+        final scale = lerpDouble(fieldScale, layerScale, share)!;
+        return Transform(
+          alignment: Alignment.center,
+          transform: _turnTowardsLayer(share)
+            ..scaleByDouble(scale, scale, scale, 1),
+          child: child,
+        );
+      },
+      child: OverflowBox(
+        minWidth: 0,
+        minHeight: 0,
+        maxWidth: double.infinity,
+        maxHeight: double.infinity,
+        child: InheritedTheme.captureAll(layerContext, text),
+      ),
+    );
+  }
+
+  /// The text the layer in [heroContext] shows.
+  LayerWidgetTextItem? _layerText(BuildContext heroContext) {
+    LayerWidgetTextItem? text;
+    void visit(Element element) {
+      if (text != null) return;
+      if (element.widget case final LayerWidgetTextItem item) {
+        text = item;
+      } else {
+        element.visitChildren(visit);
+      }
+    }
+
+    // The layer's page is not being built while the flight starts.
+    (heroContext as Element).visitChildren(visit);
+    return text;
+  }
+
+  /// How much larger than laid out [heroContext] shows where the text flies,
+  /// such as in an editor that is zoomed in or fitted into its place.
+  double _scaleOnScreen(BuildContext heroContext, BuildContext flightContext) {
+    final box = heroContext.findRenderObject();
+    final overlay = Overlay.maybeOf(flightContext)?.context.findRenderObject();
+    return box?.getTransformTo(overlay).getMaxScaleOnAxis() ?? 1;
+  }
+
+  /// Holds the place of the text while it flies.
+  ///
+  /// The field is there already as the text flies to it, only not to be seen,
+  /// so it has the focus and the keyboard opens right away. It goes as soon as
+  /// the text leaves it, and the keyboard with it.
+  Widget _buildPlaceholder(BuildContext context, Size size, Widget child) {
+    final isLeaving = !(ModalRoute.isCurrentOf(context) ?? true);
+    return isLeaving
+        ? SizedBox.fromSize(size: size)
+        : Opacity(opacity: 0, child: child);
+  }
+
+  /// How the text is turned at [share] of the way from the field, where it is
+  /// upright, to its layer, which can be rotated and flipped.
+  Matrix4 _turnTowardsLayer(double share) {
+    final layer = widget.layer;
+    if (layer == null) return Matrix4.identity();
+    // The short way around.
+    final rotation = atan2(sin(layer.rotation), cos(layer.rotation));
+    return Matrix4.identity()
+      ..setEntry(3, 2, 0.001)
+      ..rotateX(layer.flipY ? pi * share : 0)
+      ..rotateY(layer.flipX ? pi * share : 0)
+      ..rotateZ(rotation * share);
   }
 
   @override
@@ -267,8 +329,10 @@ class _TextEditorInputState extends State<TextEditorInput>
       scale: widget.scaleFactor,
       child: Hero(
         flightShuttleBuilder: _flightShuttleBuilder,
+        placeholderBuilder: _buildPlaceholder,
         tag: widget.heroTag ?? 'Text-Image-Editor-Empty-Hero',
         child: Container(
+          key: _fieldKey,
           padding: widget.configs.style.inputTextFieldPadding,
           decoration: BoxDecoration(
             color: widget.configs.style.inputTextFieldBackground,
@@ -333,9 +397,7 @@ class _TextEditorInputState extends State<TextEditorInput>
                     gradient: widget.gradient,
                   ),
             curvature: widget.curvature,
-
-            /// If we edit an layer we focus to the textfield after the
-            /// hero animation is done
+            // A layer's text gets the focus as it flies in.
             autofocus: widget.layer == null,
           ),
         ),
