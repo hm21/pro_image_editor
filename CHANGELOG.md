@@ -1,9 +1,9 @@
 # Changelog
 
 ## 14.39.0
-- **FEAT**(layers): `LayerInteractionWidgets.layerBuilder` wraps every layer on the canvas, for example to shrink the one held over a remove area into it. It only changes how a layer looks: its data, its history and the picture captured of it stay as they are.
-- **FEAT**(helper-lines): `HelperLineConfigs.canSnapAt` tells where a dragged layer may snap to helper lines, for example not over a remove area that the app draws itself.
-- **FIX**(helper-lines): A layer dragged over the remove area no longer snaps to helper lines there, and it does not jump to one when it is dragged out again.
+- **FEAT**(layers): `LayerInteractionWidgets.layerBuilder` wraps every layer on the canvas, for example to shrink the one held over a remove area into it. It only changes how a layer looks on the canvas: its data, its history and the pictures captured of it and of the canvas stay as they are.
+- **FEAT**(helper-lines): `HelperLineConfigs.canSnapAt` tells where a layer that is dragged or pinched may snap to helper lines, for example not over a remove area that the app draws itself.
+- **FIX**(helper-lines): A layer dragged over the remove area no longer snaps to helper lines there, lets go of the one it was held at, the rotation line included, and does not jump to one when it is dragged out again.
 
 ## 14.38.2
 - **FIX**(text-editor): A text layer that is edited flies between its place and the text field at the size and the angle it shows at both ends, also when its keyframes turn it. Before, a rotated or flipped text jumped upright, and a selected one, or one in an editor that is zoomed in or scaled to its place, jumped in size. The padding, the background and the border around the field now stay in place while the text flies.

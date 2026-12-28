@@ -51,4 +51,18 @@ void main() {
       expect(configs.smartAlignmentSharedAxisMin, 2);
     });
   });
+
+  group('HelperLineConfigs.canSnapAt', () {
+    test('is replaced by copyWith and kept by one that leaves it out', () {
+      bool nowhere(Offset _) => false;
+      bool everywhere(Offset _) => true;
+      final configs = HelperLineConfigs(canSnapAt: nowhere);
+
+      expect(configs.copyWith().canSnapAt, same(nowhere));
+      expect(
+        configs.copyWith(canSnapAt: everywhere).canSnapAt,
+        same(everywhere),
+      );
+    });
+  });
 }

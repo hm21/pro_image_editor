@@ -20,6 +20,8 @@ import '/features/main_editor/services/main_editor_layers_service.dart';
 import '/features/main_editor/services/paint_layer_raster_cache.dart';
 import '/features/paint_editor/enums/paint_editor_enum.dart';
 import '/features/text_editor/inline_text_edit_session.dart';
+import '/shared/services/content_recorder/controllers/content_recorder_controller.dart';
+import '/shared/services/content_recorder/widgets/content_recorder.dart';
 import '/shared/widgets/layer/enums/layer_widget_type_enum.dart';
 import '/shared/widgets/layer/services/layer_widget_context_menu.dart';
 import '/shared/widgets/layer/widgets/layer_widget_censor_item.dart';
@@ -154,6 +156,14 @@ class _LayerWidgetState extends State<LayerWidget>
   Timer? _longPressTimer;
   final Duration _longPressThreshold = const Duration(milliseconds: 500);
 
+  /// Keeps the state of the layer as the tree that
+  /// [LayerInteractionWidgets.layerBuilder] puts around it changes.
+  final _wrappedKey = GlobalKey();
+
+  /// Raised while a picture of the canvas is taken. It shows the layer without
+  /// [LayerInteractionWidgets.layerBuilder].
+  LiveLayerRequests? _liveLayerRequests;
+
   /// Returns the current layer being displayed.
   Layer get _layer => widget.layer;
 
@@ -196,7 +206,33 @@ class _LayerWidgetState extends State<LayerWidget>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _listenToCaptures();
+  }
+
+  @override
+  void didUpdateWidget(LayerWidget oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _listenToCaptures();
+  }
+
+  void _listenToCaptures() {
+    final requests = layerInteraction.widgets.layerBuilder == null
+        ? null
+        : ContentRecorder.maybeControllerOf(context)?.liveLayerRequests;
+    if (identical(requests, _liveLayerRequests)) return;
+    _liveLayerRequests?.removeListener(_onCapture);
+    _liveLayerRequests = requests?..addListener(_onCapture);
+  }
+
+  void _onCapture() {
+    if (mounted) setState(() {});
+  }
+
+  @override
   void dispose() {
+    _liveLayerRequests?.removeListener(_onCapture);
     _showMoveCursor.dispose();
     _longPressTimer?.cancel();
     super.dispose();
@@ -445,13 +481,15 @@ class _LayerWidgetState extends State<LayerWidget>
       );
     }
 
-    final shown = RepaintBoundary(child: content);
+    final shown = RepaintBoundary(key: _wrappedKey, child: content);
+    final isCaptured = (_liveLayerRequests?.value ?? 0) > 0;
+    final layerBuilder = isCaptured
+        ? null
+        : layerInteraction.widgets.layerBuilder;
     return Positioned(
       left: adjustedLeft,
       top: adjustedTop,
-      child:
-          layerInteraction.widgets.layerBuilder?.call(context, _layer, shown) ??
-          shown,
+      child: layerBuilder?.call(context, _layer, shown) ?? shown,
     );
   }
 

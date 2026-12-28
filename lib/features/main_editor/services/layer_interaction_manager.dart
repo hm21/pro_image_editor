@@ -938,10 +938,7 @@ class LayerInteractionManager {
       removeAreaKey: removeAreaKey,
     );
 
-    // Over a remove area a layer is about to go, not to be lined up.
-    final canSnap =
-        !hoverRemoveBtn &&
-        (helperLineConfigs.canSnapAt?.call(detail.focalPoint) ?? true);
+    final canSnap = _canSnapAt(detail.focalPoint);
 
     bool hasMultiSelection = selectedLayers.length > 1;
     if (!layerWasTransformed) {
@@ -1161,6 +1158,13 @@ class LayerInteractionManager {
     addClusters(horizontal: false, add: addY);
   }
 
+  /// Whether a layer may snap to a helper line while the finger is at
+  /// [globalPosition]. Over a remove area it is about to go, not to be lined
+  /// up.
+  bool _canSnapAt(Offset globalPosition) =>
+      !hoverRemoveBtn &&
+      (helperLineConfigs.canSnapAt?.call(globalPosition) ?? true);
+
   /// Lets [layer] go from every helper line it is snapped to, and notes which
   /// side of the canvas lines it is on, so it does not snap to one that it
   /// crossed in the meantime.
@@ -1179,10 +1183,12 @@ class LayerInteractionManager {
     final wasShown =
         showVerticalHelperLine ||
         showHorizontalHelperLine ||
+        showRotationHelperLine ||
         isVerticalGuideVisible ||
         isHorizontalGuideVisible;
     showVerticalHelperLine = false;
     showHorizontalHelperLine = false;
+    showRotationHelperLine = false;
     isVerticalGuideVisible = false;
     isHorizontalGuideVisible = false;
     if (wasShown) helperLineCtrl.add(null);
@@ -1242,6 +1248,7 @@ class LayerInteractionManager {
               layer: layer,
               editorSize: editorSize,
               editorScaleFactor: editorScaleFactor,
+              canSnap: _canSnapAt(detail.focalPoint),
             );
           }
         }
@@ -1254,13 +1261,21 @@ class LayerInteractionManager {
 
   /// Checks the rotation line based on user interactions, adjusting rotation
   /// accordingly.
+  ///
+  /// Without [canSnap] the layer keeps the angle the fingers give it.
   void checkRotationLine({
     required Layer layer,
     required Size editorSize,
     required double editorScaleFactor,
+    bool canSnap = true,
   }) {
     if (!helperLineConfigs.showRotateLine ||
         (editorScaleFactor > 1 && helperLineConfigs.isDisabledAtZoom)) {
+      return;
+    }
+    if (!canSnap) {
+      showRotationHelperLine = false;
+      _snapLastRotation[layer.id] = layer.rotation * 180 / pi;
       return;
     }
 

@@ -166,11 +166,20 @@ class LayerInteractionWidgets {
   /// Wraps every layer on the canvas, for example to shrink the dragged one
   /// into a remove area.
   ///
-  /// It only changes how a layer looks: its data, its history and the picture
-  /// captured of it stay as they are. It is rebuilt with the layer, so also on
-  /// every step of a drag. The layer is laid out around the top-left corner of
-  /// the child: a [Transform] without an alignment turns and scales it around
-  /// its center.
+  /// It only changes how a layer looks on the canvas: its data, its history and
+  /// the pictures captured of it and of the canvas stay as they are. While the
+  /// canvas is captured, the layer shows without it for a frame, which ends an
+  /// animation that is still running in it. It has to paint the child: a layer
+  /// hidden by a scale or an opacity of 0 cannot be captured. It is rebuilt
+  /// with the layer, so also on every step of a drag.
+  ///
+  /// The center of a layer lies in the top-left corner of the child, so pass
+  /// `alignment: Alignment.topLeft` to a widget that turns or scales it. A
+  /// layer that its keyframes place, and one with a `layerFractionalOffset`
+  /// other than the default, has its center elsewhere.
+  ///
+  /// With `MainEditorConfigs.enablePaintLayerRasterCache`, drawings show
+  /// without it while they come from the cache, so until they are selected.
   ///
   /// **Example:**
   /// ```dart
