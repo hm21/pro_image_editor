@@ -32,6 +32,7 @@ class LayerInteractionWidgets {
   /// interaction layer.
   /// * [border]: An optional border to be displayed around the interaction
   /// layer.
+  /// * [layerBuilder]: An optional wrapper around every layer on the canvas.
   const LayerInteractionWidgets({
     this.overlayChildBuilder,
     this.editButton,
@@ -39,6 +40,7 @@ class LayerInteractionWidgets {
     this.rotateScaleButton,
     this.children,
     this.border,
+    this.layerBuilder,
   });
 
   /// This will completely replace the existing overlay when editing a layer.
@@ -161,6 +163,44 @@ class LayerInteractionWidgets {
   /// ```
   final LayerInteractionBorder? border;
 
+  /// Wraps every layer on the canvas, for example to shrink the dragged one
+  /// into a remove area.
+  ///
+  /// It only changes how a layer looks on the canvas: its data, its history and
+  /// the pictures captured of single layers stay as they are.
+  ///
+  /// A picture of the canvas shows the wrapper. By default the editor takes one
+  /// as soon as a layer is let go, so the wrapper must be at rest by then:
+  /// shrink a layer with an animation, but let it grow back without one, or
+  /// turn off `ImageGenerationConfigs.enableBackgroundGeneration`.
+  ///
+  /// It is rebuilt with the layer, so also on every step of a drag. Keep the
+  /// same widgets around the child and change only their values: in another
+  /// tree the layer is built anew and loses its state. A layer that the wrapper
+  /// has hidden from the start, by a scale or an opacity of 0, was never
+  /// painted and cannot be captured.
+  ///
+  /// The center of a layer lies in the top-left corner of the child, so pass
+  /// `alignment: Alignment.topLeft` to a widget that turns or scales it. A
+  /// layer that its keyframes place, and one with a `layerFractionalOffset`
+  /// other than the default, has its center elsewhere.
+  ///
+  /// With `MainEditorConfigs.enablePaintLayerRasterCache`, drawings show
+  /// without it while they come from the cache, so until they are selected.
+  ///
+  /// **Example:**
+  /// ```dart
+  /// layerBuilder: (context, layer, child) => AnimatedScale(
+  ///   scale: layer.id == removingLayerId ? 0.2 : 1,
+  ///   alignment: Alignment.topLeft,
+  ///   duration: layer.id == removingLayerId
+  ///       ? const Duration(milliseconds: 200)
+  ///       : Duration.zero,
+  ///   child: child,
+  /// )
+  /// ```
+  final LayerWrapperBuilder? layerBuilder;
+
   /// Returns a copy of this object with the given fields updated.
   ///
   /// If no values are provided for the fields, the current values will be kept.
@@ -170,6 +210,7 @@ class LayerInteractionWidgets {
   /// * [rotateScaleButton]: Updates the button for rotate/scale actions.
   /// * [children]: Updates the list of child widgets.
   /// * [border]: Updates the border of the interaction layer.
+  /// * [layerBuilder]: Updates the wrapper around every layer.
   LayerInteractionWidgets copyWith({
     LayerOverlayBuilder? overlayChildBuilder,
     LayerInteractionTapButton? editButton,
@@ -177,6 +218,7 @@ class LayerInteractionWidgets {
     LayerInteractionScaleRotateButton? rotateScaleButton,
     List<LayerInteractionItem>? children,
     LayerInteractionBorder? border,
+    LayerWrapperBuilder? layerBuilder,
   }) {
     return LayerInteractionWidgets(
       overlayChildBuilder: overlayChildBuilder ?? this.overlayChildBuilder,
@@ -185,6 +227,7 @@ class LayerInteractionWidgets {
       rotateScaleButton: rotateScaleButton ?? this.rotateScaleButton,
       children: children ?? this.children,
       border: border ?? this.border,
+      layerBuilder: layerBuilder ?? this.layerBuilder,
     );
   }
 }

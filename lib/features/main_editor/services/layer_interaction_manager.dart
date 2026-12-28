@@ -938,6 +938,8 @@ class LayerInteractionManager {
       removeAreaKey: removeAreaKey,
     );
 
+    final canSnap = _canSnapAt(detail.focalPoint);
+
     bool hasMultiSelection = selectedLayers.length > 1;
     if (!layerWasTransformed) {
       layerWasTransformed = selectedLayers.isNotEmpty;
@@ -964,6 +966,12 @@ class LayerInteractionManager {
           layer.offset.dx + pointerDelta.dx,
           layer.offset.dy + pointerDelta.dy,
         );
+      }
+
+      if (!canSnap) {
+        _releaseHelperLines(layer, helperLineCtrl);
+        _keepMovedLayerInBounds(layer, editorBodySize);
+        continue;
       }
 
       if (hasMultiSelection ||
@@ -1150,6 +1158,42 @@ class LayerInteractionManager {
     addClusters(horizontal: false, add: addY);
   }
 
+  /// Whether a layer may snap to a helper line while the finger is at
+  /// [globalPosition]. Over a remove area it is about to go, not to be lined
+  /// up.
+  bool _canSnapAt(Offset globalPosition) =>
+      !hoverRemoveBtn &&
+      (helperLineConfigs.canSnapAt?.call(globalPosition) ?? true);
+
+  /// Lets [layer] go from every helper line it is snapped to, and notes which
+  /// side of the canvas lines it is on, so it does not snap to one that it
+  /// crossed in the meantime.
+  void _releaseHelperLines(Layer layer, StreamController<void> helperLineCtrl) {
+    final closestX = _canvasSnapAnchor(_horizontalSnapAnchors(layer));
+    final closestY = _canvasSnapAnchor(_verticalSnapAnchors(layer));
+    _activeClosestLocalOffsetX = closestX.localOffset;
+    _activeClosestLocalOffsetY = closestY.localOffset;
+    lastPositionX = closestX.position <= 0
+        ? LayerLastPosition.left
+        : LayerLastPosition.right;
+    lastPositionY = closestY.position <= 0
+        ? LayerLastPosition.top
+        : LayerLastPosition.bottom;
+
+    final wasShown =
+        showVerticalHelperLine ||
+        showHorizontalHelperLine ||
+        showRotationHelperLine ||
+        isVerticalGuideVisible ||
+        isHorizontalGuideVisible;
+    showVerticalHelperLine = false;
+    showHorizontalHelperLine = false;
+    showRotationHelperLine = false;
+    isVerticalGuideVisible = false;
+    isHorizontalGuideVisible = false;
+    if (wasShown) helperLineCtrl.add(null);
+  }
+
   void _checkLayerHoverRemoveArea({
     required ScaleUpdateDetails detail,
     required GlobalKey removeAreaKey,
@@ -1204,6 +1248,7 @@ class LayerInteractionManager {
               layer: layer,
               editorSize: editorSize,
               editorScaleFactor: editorScaleFactor,
+              canSnap: _canSnapAt(detail.focalPoint),
             );
           }
         }
@@ -1216,13 +1261,20 @@ class LayerInteractionManager {
 
   /// Checks the rotation line based on user interactions, adjusting rotation
   /// accordingly.
+  ///
+  /// Without [canSnap] the layer keeps the angle the fingers give it.
   void checkRotationLine({
     required Layer layer,
     required Size editorSize,
     required double editorScaleFactor,
+    bool canSnap = true,
   }) {
     if (!helperLineConfigs.showRotateLine ||
         (editorScaleFactor > 1 && helperLineConfigs.isDisabledAtZoom)) {
+      return;
+    }
+    if (!canSnap) {
+      showRotationHelperLine = false;
       return;
     }
 

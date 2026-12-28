@@ -1,3 +1,5 @@
+import 'dart:ui';
+
 import '../styles/helper_line_style.dart';
 import 'helper_guide_line.dart';
 
@@ -23,6 +25,7 @@ class HelperLineConfigs {
     this.smartAlignmentSharedAxisMin = 2,
     this.releaseThreshold = 10.0,
     this.customGuides = const [],
+    this.canSnapAt,
     this.style = const HelperLineStyle(),
   });
 
@@ -108,6 +111,15 @@ class HelperLineConfigs {
   /// an empty list (no custom guides).
   final List<HelperGuideLine> customGuides;
 
+  /// Whether a layer that is dragged or pinched may snap to helper lines while
+  /// the finger, or the middle between two, is at this global position.
+  /// Defaults to `null`, which allows it everywhere but where a drag with one
+  /// finger holds the layer over the editor's own remove area.
+  ///
+  /// Return `false` over a remove area that the app draws itself, so a layer
+  /// that is about to go follows the finger alone.
+  final bool Function(Offset globalPosition)? canSnapAt;
+
   /// The minimum distance in logical pixels that a draggable element must be
   /// released from a helper line for the snapping effect to be deactivated.
   final double releaseThreshold;
@@ -131,6 +143,7 @@ class HelperLineConfigs {
     int? smartAlignmentSharedAxisMin,
     double? releaseThreshold,
     List<HelperGuideLine>? customGuides,
+    bool Function(Offset globalPosition)? canSnapAt,
     HelperLineStyle? style,
   }) {
     return HelperLineConfigs(
@@ -149,6 +162,7 @@ class HelperLineConfigs {
           smartAlignmentSharedAxisMin ?? this.smartAlignmentSharedAxisMin,
       releaseThreshold: releaseThreshold ?? this.releaseThreshold,
       customGuides: customGuides ?? this.customGuides,
+      canSnapAt: canSnapAt ?? this.canSnapAt,
       style: style ?? this.style,
     );
   }

@@ -233,6 +233,12 @@ typedef LayerOverlayBuilder =
       LayerItemInteractions interactions,
     );
 
+/// Signature for wrapping a layer on the canvas.
+///
+/// [layer] is the layer shown and [child] the widget that shows it.
+typedef LayerWrapperBuilder =
+    Widget Function(BuildContext context, Layer layer, Widget child);
+
 /// A typedef for a function that builds a widget for the layer border.
 ///
 /// This function receives the layer widget and the layer data as
