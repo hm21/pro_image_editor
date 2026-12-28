@@ -938,6 +938,11 @@ class LayerInteractionManager {
       removeAreaKey: removeAreaKey,
     );
 
+    // Over a remove area a layer is about to go, not to be lined up.
+    final canSnap =
+        !hoverRemoveBtn &&
+        (helperLineConfigs.canSnapAt?.call(detail.focalPoint) ?? true);
+
     bool hasMultiSelection = selectedLayers.length > 1;
     if (!layerWasTransformed) {
       layerWasTransformed = selectedLayers.isNotEmpty;
@@ -964,6 +969,12 @@ class LayerInteractionManager {
           layer.offset.dx + pointerDelta.dx,
           layer.offset.dy + pointerDelta.dy,
         );
+      }
+
+      if (!canSnap) {
+        _releaseHelperLines(layer, helperLineCtrl);
+        _keepMovedLayerInBounds(layer, editorBodySize);
+        continue;
       }
 
       if (hasMultiSelection ||
@@ -1148,6 +1159,33 @@ class LayerInteractionManager {
 
     addClusters(horizontal: true, add: addX);
     addClusters(horizontal: false, add: addY);
+  }
+
+  /// Lets [layer] go from every helper line it is snapped to, and notes which
+  /// side of the canvas lines it is on, so it does not snap to one that it
+  /// crossed in the meantime.
+  void _releaseHelperLines(Layer layer, StreamController<void> helperLineCtrl) {
+    final closestX = _canvasSnapAnchor(_horizontalSnapAnchors(layer));
+    final closestY = _canvasSnapAnchor(_verticalSnapAnchors(layer));
+    _activeClosestLocalOffsetX = closestX.localOffset;
+    _activeClosestLocalOffsetY = closestY.localOffset;
+    lastPositionX = closestX.position <= 0
+        ? LayerLastPosition.left
+        : LayerLastPosition.right;
+    lastPositionY = closestY.position <= 0
+        ? LayerLastPosition.top
+        : LayerLastPosition.bottom;
+
+    final wasShown =
+        showVerticalHelperLine ||
+        showHorizontalHelperLine ||
+        isVerticalGuideVisible ||
+        isHorizontalGuideVisible;
+    showVerticalHelperLine = false;
+    showHorizontalHelperLine = false;
+    isVerticalGuideVisible = false;
+    isHorizontalGuideVisible = false;
+    if (wasShown) helperLineCtrl.add(null);
   }
 
   void _checkLayerHoverRemoveArea({

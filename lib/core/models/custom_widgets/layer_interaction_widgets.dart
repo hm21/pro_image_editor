@@ -32,6 +32,7 @@ class LayerInteractionWidgets {
   /// interaction layer.
   /// * [border]: An optional border to be displayed around the interaction
   /// layer.
+  /// * [layerBuilder]: An optional wrapper around every layer on the canvas.
   const LayerInteractionWidgets({
     this.overlayChildBuilder,
     this.editButton,
@@ -39,6 +40,7 @@ class LayerInteractionWidgets {
     this.rotateScaleButton,
     this.children,
     this.border,
+    this.layerBuilder,
   });
 
   /// This will completely replace the existing overlay when editing a layer.
@@ -161,6 +163,26 @@ class LayerInteractionWidgets {
   /// ```
   final LayerInteractionBorder? border;
 
+  /// Wraps every layer on the canvas, for example to shrink the dragged one
+  /// into a remove area.
+  ///
+  /// It only changes how a layer looks: its data, its history and the picture
+  /// captured of it stay as they are. It is rebuilt with the layer, so also on
+  /// every step of a drag. The layer is laid out around the top-left corner of
+  /// the child: a [Transform] without an alignment turns and scales it around
+  /// its center.
+  ///
+  /// **Example:**
+  /// ```dart
+  /// layerBuilder: (context, layer, child) => AnimatedScale(
+  ///   scale: layer.id == removingLayerId ? 0.2 : 1,
+  ///   alignment: Alignment.topLeft,
+  ///   duration: const Duration(milliseconds: 200),
+  ///   child: child,
+  /// )
+  /// ```
+  final LayerWrapperBuilder? layerBuilder;
+
   /// Returns a copy of this object with the given fields updated.
   ///
   /// If no values are provided for the fields, the current values will be kept.
@@ -170,6 +192,7 @@ class LayerInteractionWidgets {
   /// * [rotateScaleButton]: Updates the button for rotate/scale actions.
   /// * [children]: Updates the list of child widgets.
   /// * [border]: Updates the border of the interaction layer.
+  /// * [layerBuilder]: Updates the wrapper around every layer.
   LayerInteractionWidgets copyWith({
     LayerOverlayBuilder? overlayChildBuilder,
     LayerInteractionTapButton? editButton,
@@ -177,6 +200,7 @@ class LayerInteractionWidgets {
     LayerInteractionScaleRotateButton? rotateScaleButton,
     List<LayerInteractionItem>? children,
     LayerInteractionBorder? border,
+    LayerWrapperBuilder? layerBuilder,
   }) {
     return LayerInteractionWidgets(
       overlayChildBuilder: overlayChildBuilder ?? this.overlayChildBuilder,
@@ -185,6 +209,7 @@ class LayerInteractionWidgets {
       rotateScaleButton: rotateScaleButton ?? this.rotateScaleButton,
       children: children ?? this.children,
       border: border ?? this.border,
+      layerBuilder: layerBuilder ?? this.layerBuilder,
     );
   }
 }

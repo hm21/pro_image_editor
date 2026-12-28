@@ -445,10 +445,13 @@ class _LayerWidgetState extends State<LayerWidget>
       );
     }
 
+    final shown = RepaintBoundary(child: content);
     return Positioned(
       left: adjustedLeft,
       top: adjustedTop,
-      child: RepaintBoundary(child: content),
+      child:
+          layerInteraction.widgets.layerBuilder?.call(context, _layer, shown) ??
+          shown,
     );
   }
 
