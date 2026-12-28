@@ -1,7 +1,7 @@
 # Changelog
 
 ## 14.39.0
-- **FEAT**(layers): `LayerInteractionWidgets.layerBuilder` wraps every layer on the canvas, for example to shrink the one held over a remove area into it. It only changes how a layer looks on the canvas: its data, its history and the pictures captured of it and of the canvas stay as they are.
+- **FEAT**(layers): `LayerInteractionWidgets.layerBuilder` wraps every layer on the canvas, for example to shrink the one held over a remove area into it. It only changes how a layer looks on the canvas: its data, its history and the pictures captured of single layers stay as they are.
 - **FEAT**(helper-lines): `HelperLineConfigs.canSnapAt` tells where a layer that is dragged or pinched may snap to helper lines, for example not over a remove area that the app draws itself.
 - **FIX**(helper-lines): A layer dragged over the remove area no longer snaps to helper lines there, lets go of the one it was held at, the rotation line included, and does not jump to one when it is dragged out again.
 

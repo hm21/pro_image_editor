@@ -1275,7 +1275,6 @@ class LayerInteractionManager {
     }
     if (!canSnap) {
       showRotationHelperLine = false;
-      _snapLastRotation[layer.id] = layer.rotation * 180 / pi;
       return;
     }
 

@@ -130,6 +130,31 @@ void main() {
       await tester.pumpAndSettle();
     });
 
+    testWidgets('lets go of the rotation line as two fingers move there', (
+      tester,
+    ) async {
+      final editor = await _Editor.pump(tester, area: Alignment.bottomCenter);
+      final layer = await editor.addLayer(const Offset(-60, -100));
+      final (first, second) = await editor.turn(
+        layer,
+        isDone: () => editor.manager.showRotationHelperLine,
+      );
+      expect(editor.manager.showRotationHelperLine, isTrue);
+
+      for (var i = 0; i < 100 && !editor.isOverArea; i++) {
+        await editor.pinchBy(first, second, const Offset(2, 5));
+      }
+      for (var i = 0; i < 5; i++) {
+        await editor.pinchBy(first, second, const Offset(0, 5));
+      }
+
+      expect(editor.isOverArea, isTrue);
+      expect(editor.manager.showRotationHelperLine, isFalse);
+      await first.up();
+      await second.up();
+      await tester.pumpAndSettle();
+    });
+
     testWidgets('does not snap to an angle there', (tester) async {
       final editor = await _Editor.pump(tester);
       final layer = await editor.addLayer(Offset.zero);
@@ -323,6 +348,18 @@ class _Editor {
     _finger += delta;
     await gesture.moveBy(delta);
     await _tester.pump();
+  }
+
+  /// Moves two fingers by [delta] and draws a frame.
+  Future<void> pinchBy(
+    TestGesture first,
+    TestGesture second,
+    Offset delta,
+  ) async {
+    _finger += delta;
+    await first.moveBy(delta);
+    await second.moveBy(delta);
+    await _tester.pump(const Duration(milliseconds: 16));
   }
 
   /// Turns [layer] with two fingers that stay on it until [isDone].

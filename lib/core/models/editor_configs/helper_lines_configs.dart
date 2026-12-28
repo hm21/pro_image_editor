@@ -113,8 +113,8 @@ class HelperLineConfigs {
 
   /// Whether a layer that is dragged or pinched may snap to helper lines while
   /// the finger, or the middle between two, is at this global position.
-  /// Defaults to `null`, which allows it everywhere but over the editor's own
-  /// remove area.
+  /// Defaults to `null`, which allows it everywhere but where a drag with one
+  /// finger holds the layer over the editor's own remove area.
   ///
   /// Return `false` over a remove area that the app draws itself, so a layer
   /// that is about to go follows the finger alone.
