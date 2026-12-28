@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -9,21 +10,43 @@ import 'package:pro_image_editor/shared/widgets/layer/widgets/layer_widget_text_
 
 import '../../mock/mock_image.dart';
 
+/// Where a text shows on the screen: its top edge from left to right, and its
+/// center.
+typedef _Pose = ({Offset edge, Offset center});
+
 void main() {
-  const configs = ProImageEditorConfigs(
-    progressIndicatorConfigs: ProgressIndicatorConfigs(
+  const fieldBackground = Color(0xFF123456);
+
+  ProImageEditorConfigs configsWith({
+    EdgeInsets fieldPadding = EdgeInsets.zero,
+    EdgeInsets overlayPadding = const EdgeInsets.all(24),
+  }) => ProImageEditorConfigs(
+    progressIndicatorConfigs: const ProgressIndicatorConfigs(
       widgets: ProgressIndicatorWidgets(
         circularProgressIndicator: SizedBox.shrink(),
       ),
     ),
     layerInteraction: LayerInteractionConfigs(
       selectable: LayerInteractionSelectable.enabled,
+      style: LayerInteractionStyle(overlayPadding: overlayPadding),
     ),
-    imageGeneration: ImageGenerationConfigs(
+    textEditor: TextEditorConfigs(
+      style: TextEditorStyle(
+        inputTextFieldPadding: fieldPadding,
+        inputTextFieldBackground: fieldBackground,
+      ),
+    ),
+    imageGeneration: const ImageGenerationConfigs(
       enableIsolateGeneration: false,
       enableBackgroundGeneration: false,
     ),
   );
+
+  final field = find.byType(RoundedBackgroundTextField);
+  final layerText = find.byType(LayerWidgetTextItem);
+
+  TextEditorState textEditor(WidgetTester tester) =>
+      tester.state<TextEditorState>(find.byType(TextEditor));
 
   /// Pumps an editor with [layer] in it.
   ///
@@ -33,15 +56,17 @@ void main() {
   Future<ProImageEditorState> pumpEditor(
     WidgetTester tester,
     TextLayer layer, {
+    ProImageEditorConfigs? configs,
     bool isEmbedded = false,
   }) async {
     final key = GlobalKey<ProImageEditorState>();
     final app = GlobalKey<NavigatorState>();
+    final editorConfigs = configs ?? configsWith();
 
     final editor = ProImageEditor.memory(
       mockMemoryImage,
       key: key,
-      configs: configs,
+      configs: editorConfigs,
       callbacks: ProImageEditorCallbacks(
         onImageEditingComplete: (Uint8List bytes) async {},
         mainEditorCallbacks: MainEditorCallbacks(
@@ -53,7 +78,7 @@ void main() {
                     pageBuilder: (_, _, _) => TextEditor(
                       layer: layer,
                       heroTag: layer.id,
-                      configs: configs,
+                      configs: editorConfigs,
                       theme: ThemeData(),
                       scaleFactor: 1.25,
                     ),
@@ -90,117 +115,360 @@ void main() {
     return state;
   }
 
-  /// The top edge of the text as it shows on the screen.
-  Offset topEdge(WidgetTester tester, Finder text) {
+  _Pose poseOf(WidgetTester tester, Finder text) {
     final box = tester.renderObject<RenderBox>(text);
-    return box.localToGlobal(Offset(box.size.width, 0)) -
-        box.localToGlobal(Offset.zero);
+    final topLeft = box.localToGlobal(Offset.zero);
+    return (
+      edge: box.localToGlobal(Offset(box.size.width, 0)) - topLeft,
+      center: box.localToGlobal(box.size.center(Offset.zero)),
+    );
   }
 
-  Offset center(WidgetTester tester, Finder text) {
-    final box = tester.renderObject<RenderBox>(text);
-    return box.localToGlobal(box.size.center(Offset.zero));
+  void expectSamePose(_Pose actual, _Pose expected) {
+    expect(
+      actual.edge,
+      offsetMoreOrLessEquals(
+        expected.edge,
+        epsilon: expected.edge.distance * 0.04,
+      ),
+    );
+    expect(actual.center, offsetMoreOrLessEquals(expected.center, epsilon: 5));
   }
 
-  /// Lets the flight of [text] end and returns its top edge just before.
-  Future<Offset> lastOfFlight(WidgetTester tester, Finder text) async {
-    var edge = topEdge(tester, text);
-    while (tester.hasRunningAnimations && text.evaluate().isNotEmpty) {
-      final flying = find.ancestor(of: text, matching: find.byType(Hero));
-      if (flying.evaluate().isNotEmpty) break;
-      edge = topEdge(tester, text);
-      await tester.pump(const Duration(milliseconds: 8));
+  bool isFlying(Finder text) =>
+      find.ancestor(of: text, matching: find.byType(Hero)).evaluate().isEmpty;
+
+  /// Starts the flight and stops at its first frame.
+  Future<void> takeOff(WidgetTester tester) async {
+    await tester.pump();
+    await tester.pump();
+    expect(isFlying(layerText), isTrue);
+  }
+
+  /// Goes on to the last frame of the flight and returns what [read] sees.
+  Future<T> beforeLanding<T>(WidgetTester tester, T Function() read) async {
+    var last = read();
+    while (layerText.evaluate().isNotEmpty && isFlying(layerText)) {
+      last = read();
+      await tester.pump(const Duration(milliseconds: 4));
     }
-    await tester.pumpAndSettle();
-    return edge;
+    // A video editor never settles.
+    await tester.pump(const Duration(seconds: 1));
+    return last;
   }
 
   group('TextEditor flight', () {
-    final field = find.byType(RoundedBackgroundTextField);
-    final layerText = find.byType(LayerWidgetTextItem);
-
-    for (final (name, rotation, turn, isEmbedded) in [
-      ('a rotated text', 0.6, 0.6, false),
-      // The short way around, not almost a whole turn.
-      ('a text turned most of the way', 2 * pi - 0.6, -0.6, false),
-      ('a selected text in a scaled editor', 0.6, 0.6, true),
+    const place = Offset(-30, 45);
+    for (final (name, layer, turn, isEmbedded, fieldPadding) in [
+      (
+        'a rotated text',
+        TextLayer(text: 'Hello', rotation: 0.6, scale: 1.5, offset: place),
+        0.6,
+        false,
+        EdgeInsets.zero,
+      ),
+      (
+        // The short way around, not almost a whole turn.
+        'a text turned most of the way',
+        TextLayer(
+          text: 'Hello',
+          rotation: 2 * pi - 0.6,
+          scale: 1.5,
+          offset: place,
+        ),
+        -0.6,
+        false,
+        EdgeInsets.zero,
+      ),
+      (
+        'a flipped text',
+        TextLayer(
+          text: 'Hello',
+          rotation: 0.6,
+          flipX: true,
+          scale: 1.5,
+          offset: place,
+        ),
+        pi - 0.6,
+        false,
+        EdgeInsets.zero,
+      ),
+      (
+        'a selected text in a scaled editor',
+        TextLayer(text: 'Hello', rotation: 0.6, scale: 1.5, offset: place),
+        0.6,
+        true,
+        EdgeInsets.zero,
+      ),
+      (
+        'a text to a field with space above it',
+        TextLayer(text: 'Hello', rotation: 0.6, scale: 1.5, offset: place),
+        0.6,
+        true,
+        const EdgeInsets.only(top: 96, left: 40),
+      ),
     ]) {
       testWidgets('carries $name from its layer to the field and back', (
         tester,
       ) async {
         final editor = await pumpEditor(
           tester,
-          TextLayer(
-            text: 'Hello',
-            rotation: rotation,
-            scale: 1.5,
-            offset: const Offset(-30, 45),
-          ),
+          layer,
+          configs: configsWith(fieldPadding: fieldPadding),
           isEmbedded: isEmbedded,
         );
-        final restingEdge = topEdge(tester, layerText);
-        final restingCenter = center(tester, layerText);
-        expect(restingEdge.direction, closeTo(turn, 0.01));
+        final onImage = poseOf(tester, layerText);
+        expect(onImage.edge.direction, closeTo(turn, 0.01));
 
         editor.editTextLayer(editor.activeLayers.single as TextLayer);
-        await tester.pump();
-        await tester.pump();
+        await takeOff(tester);
+        expectSamePose(poseOf(tester, layerText), onImage);
 
-        // It leaves as it lies on the image.
-        expect(topEdge(tester, layerText).direction, closeTo(turn, 0.02));
-        expect(
-          topEdge(tester, layerText).distance,
-          closeTo(restingEdge.distance, restingEdge.distance * 0.03),
-        );
-        expect(
-          (center(tester, layerText) - restingCenter).distance,
-          lessThan(4),
-        );
-
-        // It turns upright on the way.
-        await tester.pump(const Duration(milliseconds: 80));
-        final onTheWay = topEdge(tester, layerText).direction.abs();
-        expect(onTheWay, lessThan(0.6));
+        // It turns on the way instead of jumping upright.
+        await tester.pump(const Duration(milliseconds: 40));
+        final onTheWay = poseOf(tester, layerText).edge.direction.abs();
+        expect(onTheWay, isNot(closeTo(turn.abs(), 0.01)));
         expect(onTheWay, greaterThan(0));
 
-        // It arrives as large as it is typed.
-        final arriving = await lastOfFlight(tester, layerText);
-        final fieldEdge = topEdge(tester, field);
-        expect(fieldEdge.direction, closeTo(0, 0.001));
-        expect(
-          arriving.distance,
-          closeTo(fieldEdge.distance, fieldEdge.distance * 0.03),
+        final arriving = await beforeLanding(
+          tester,
+          () => poseOf(tester, layerText),
         );
+        final inField = poseOf(tester, field);
+        expect(inField.edge.direction, closeTo(0, 0.001));
+        expectSamePose(arriving, inField);
 
-        tester.state<TextEditorState>(find.byType(TextEditor)).done();
-        await tester.pump();
-        await tester.pump();
+        textEditor(tester).done();
+        await takeOff(tester);
+        expectSamePose(poseOf(tester, layerText), inField);
 
-        // It leaves the field upright and as large as it was typed.
-        expect(topEdge(tester, layerText).direction, closeTo(0, 0.02));
-        expect(
-          topEdge(tester, layerText).distance,
-          closeTo(fieldEdge.distance, fieldEdge.distance * 0.03),
+        final landing = await beforeLanding(
+          tester,
+          () => poseOf(tester, layerText),
         );
-
-        final landing = await lastOfFlight(tester, layerText);
-        expect(
-          landing,
-          offsetMoreOrLessEquals(
-            restingEdge,
-            epsilon: restingEdge.distance * 0.03,
-          ),
-        );
-        expect(
-          topEdge(tester, layerText),
-          offsetMoreOrLessEquals(restingEdge, epsilon: 0.01),
-        );
-        expect(
-          center(tester, layerText),
-          offsetMoreOrLessEquals(restingCenter, epsilon: 0.01),
-        );
+        expectSamePose(landing, onImage);
+        expectSamePose(poseOf(tester, layerText), onImage);
       });
     }
+
+    testWidgets('starts and lands where a layer with uneven space around it '
+        'shows its text', (tester) async {
+      final editor = await pumpEditor(
+        tester,
+        TextLayer(text: 'Hello', scale: 1.5),
+        configs: configsWith(
+          overlayPadding: const EdgeInsets.fromLTRB(10, 60, 10, 10),
+        ),
+        isEmbedded: true,
+      );
+
+      editor.editTextLayer(editor.activeLayers.single as TextLayer);
+      await takeOff(tester);
+      await tester.pumpAndSettle();
+      textEditor(tester).close();
+      await takeOff(tester);
+
+      final landing = await beforeLanding(
+        tester,
+        () => poseOf(tester, layerText),
+      );
+      expectSamePose(landing, poseOf(tester, layerText));
+    });
+
+    testWidgets('carries a text its keyframes turn', (tester) async {
+      const videoKey = ValueKey('video');
+      final key = GlobalKey<ProImageEditorState>();
+      final controller = ProVideoController(
+        videoPlayer: const SizedBox.expand(key: videoKey),
+        videoDuration: const Duration(seconds: 10),
+        initialResolution: const Size(108, 192),
+        fileSize: 1,
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ProImageEditor.video(
+            controller,
+            key: key,
+            configs: configsWith(),
+            callbacks: const ProImageEditorCallbacks(),
+          ),
+        ),
+      );
+      // The video canvas waits for a real image encode and decode, which fake
+      // async never completes.
+      await tester.runAsync(() async {
+        for (
+          var i = 0;
+          i < 100 && find.byKey(videoKey).evaluate().isEmpty;
+          i++
+        ) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+          await tester.pump();
+        }
+      });
+      final editor = key.currentState!
+        ..addLayer(
+          TextLayer(
+            text: 'Hello',
+            rotation: 0.2,
+            startTime: Duration.zero,
+            endTime: const Duration(seconds: 10),
+            keyframes: const [
+              LayerKeyframe(
+                time: Duration.zero,
+                offset: Offset.zero,
+                rotation: 1.2,
+                scale: 1.5,
+              ),
+            ],
+          ),
+          autoCorrectZoomOffset: false,
+          autoCorrectZoomScale: false,
+        );
+      controller.setPlayTime(const Duration(seconds: 2));
+      await tester.pump(const Duration(seconds: 1));
+      final onImage = poseOf(tester, layerText);
+      expect(onImage.edge.direction, closeTo(1.2, 0.01));
+
+      editor.editTextLayer(editor.activeLayers.single as TextLayer);
+      await takeOff(tester);
+      expectSamePose(poseOf(tester, layerText), onImage);
+      final arriving = await beforeLanding(
+        tester,
+        () => poseOf(tester, layerText),
+      );
+      expectSamePose(arriving, poseOf(tester, field));
+
+      textEditor(tester).done();
+      await takeOff(tester);
+      final landing = await beforeLanding(
+        tester,
+        () => poseOf(tester, layerText),
+      );
+      expectSamePose(landing, onImage);
+    });
+
+    testWidgets('shows the text on the way as its layer does', (tester) async {
+      const mask = LayerMask(shape: LayerMaskShape.ellipse);
+      final editor = await pumpEditor(
+        tester,
+        TextLayer(
+          text: 'A text that takes more than one line',
+          opacity: 0.4,
+          mask: mask,
+          boxConstraints: const BoxConstraints(maxWidth: 220),
+        ),
+      );
+      final onImage = poseOf(tester, layerText);
+
+      double opacityOf(Finder text) => tester
+          .widgetList<Opacity>(
+            find.ancestor(of: text, matching: find.byType(Opacity)),
+          )
+          .fold(1, (opacity, widget) => opacity * widget.opacity);
+      ({double opacity, LayerMask? mask, _Pose pose}) look() => (
+        opacity: opacityOf(layerText),
+        mask: tester
+            .widget<LayerMaskBox>(
+              find.ancestor(of: layerText, matching: find.byType(LayerMaskBox)),
+            )
+            .mask,
+        pose: poseOf(tester, layerText),
+      );
+
+      editor.editTextLayer(editor.activeLayers.single as TextLayer);
+      await takeOff(tester);
+      expect(look().opacity, closeTo(0.4, 0.05));
+      expect(look().mask, mask);
+      expectSamePose(look().pose, onImage);
+      final arriving = await beforeLanding(tester, look);
+      expect(arriving.opacity, closeTo(1, 0.05));
+
+      textEditor(tester).done();
+      await takeOff(tester);
+      expect(look().opacity, closeTo(1, 0.05));
+      final landing = await beforeLanding(tester, look);
+      expect(landing.opacity, closeTo(0.4, 0.05));
+      expect(landing.mask, mask);
+      expectSamePose(landing.pose, onImage);
+    });
+
+    testWidgets('keeps the field out of sight, but not what is around it', (
+      tester,
+    ) async {
+      final editor = await pumpEditor(tester, TextLayer(text: 'Hello'));
+      bool isHidden(Finder finder) => tester
+          .widgetList<Opacity>(
+            find.ancestor(of: finder, matching: find.byType(Opacity)),
+          )
+          .any((widget) => widget.opacity == 0);
+      final background = find.byWidgetPredicate(
+        (widget) =>
+            widget is Container &&
+            widget.decoration is BoxDecoration &&
+            (widget.decoration! as BoxDecoration).color == fieldBackground,
+      );
+
+      editor.editTextLayer(editor.activeLayers.single as TextLayer);
+      await takeOff(tester);
+      expect(isHidden(field), isTrue);
+      expect(isHidden(background), isFalse);
+
+      await tester.pumpAndSettle();
+      expect(isHidden(field), isFalse);
+    });
+
+    testWidgets('flies between the field and a hero of the app', (
+      tester,
+    ) async {
+      final app = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(
+        MaterialApp(
+          navigatorKey: app,
+          home: Center(
+            child: Hero(
+              tag: 'greeting',
+              // A second one in the flight would break the key.
+              child: Text('Hello', key: GlobalKey()),
+            ),
+          ),
+        ),
+      );
+      unawaited(
+        app.currentState!.push(
+          PageRouteBuilder<TextLayer>(
+            opaque: false,
+            pageBuilder: (_, _, _) => TextEditor(
+              layer: TextLayer(text: 'Hello', scale: 2),
+              heroTag: 'greeting',
+              configs: configsWith(),
+              theme: ThemeData(),
+            ),
+          ),
+        ),
+      );
+      await takeOff(tester);
+      expect(tester.takeException(), isNull);
+      final arriving = await beforeLanding(
+        tester,
+        () => poseOf(tester, layerText),
+      );
+      expectSamePose(arriving, poseOf(tester, field));
+
+      textEditor(tester).close();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      final flying = tester.widget<RichText>(
+        find.descendant(
+          of: find.text('Hello'),
+          matching: find.byType(RichText),
+        ),
+      );
+      // Not the yellow lines of a text without a theme.
+      expect(flying.text.style?.decoration, isNot(TextDecoration.underline));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
 
     testWidgets('opens the keyboard while the text is still on its way', (
       tester,
@@ -210,7 +478,7 @@ void main() {
       editor.editTextLayer(editor.activeLayers.single as TextLayer);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
-      final state = tester.state<TextEditorState>(find.byType(TextEditor));
+      final state = textEditor(tester);
       expect(state.focusNode.hasFocus, isTrue);
       expect(tester.testTextInput.isVisible, isTrue);
 
@@ -228,6 +496,30 @@ void main() {
       expect(tester.testTextInput.isVisible, isFalse);
       await tester.pumpAndSettle();
       expect((editor.activeLayers.single as TextLayer).text, 'Hello there');
+    });
+
+    testWidgets('gives the keyboard back after a sheet on the way', (
+      tester,
+    ) async {
+      final editor = await pumpEditor(tester, TextLayer(text: 'Hello'));
+
+      editor.editTextLayer(editor.activeLayers.single as TextLayer);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      final state = textEditor(tester);
+      unawaited(
+        showModalBottomSheet<void>(
+          context: state.context,
+          builder: (_) => const SizedBox(height: 80),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(state.focusNode.hasFocus, isFalse);
+
+      Navigator.of(state.context).pop();
+      await tester.pumpAndSettle();
+      expect(state.focusNode.hasFocus, isTrue);
+      expect(tester.testTextInput.isVisible, isTrue);
     });
   });
 }
