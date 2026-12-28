@@ -1,5 +1,9 @@
 # Changelog
 
+## 14.38.2
+- **FIX**(text-editor): A text layer that is edited flies between its place and the text field at the size and the angle it shows at both ends, also when its keyframes turn it. Before, a rotated or flipped text jumped upright, and a selected one, or one in an editor that is zoomed in or scaled to its place, jumped in size. The padding, the background and the border around the field now stay in place while the text flies.
+- **FIX**(text-editor): The keyboard opens as soon as a text layer is edited, not only after the text has landed in the field.
+
 ## 14.38.1
 - **FIX**(import-export): A history exported while the editor is being resized, for example while the keyboard closes, now matches one exported after the resize. Before, its layers came back too large or too small.
 
