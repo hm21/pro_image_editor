@@ -1,5 +1,6 @@
 import 'dart:ui' as ui;
 
+import 'package:flutter/rendering.dart' show OffsetLayer;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -61,6 +62,21 @@ void main() {
       return (key.currentState!, layer);
     }
 
+    Future<int> countPixels(ui.Image image) async {
+      final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+      image.dispose();
+      final pixels = data!.buffer.asUint8List();
+      var count = 0;
+      for (var i = 0; i < pixels.length; i += 4) {
+        if (pixels[i] == 0x12 &&
+            pixels[i + 1] == 0xAB &&
+            pixels[i + 2] == 0x34) {
+          count++;
+        }
+      }
+      return count;
+    }
+
     /// How many pixels of the layer a picture of the whole canvas shows.
     Future<int> capturedPixels(
       WidgetTester tester,
@@ -83,75 +99,71 @@ void main() {
         );
         await tester.pump();
         final image = (await capture)!;
-        final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
-        image.dispose();
-        final pixels = data!.buffer.asUint8List();
-        var count = 0;
-        for (var i = 0; i < pixels.length; i += 4) {
-          if (pixels[i] == 0x12 &&
-              pixels[i + 1] == 0xAB &&
-              pixels[i + 2] == 0x34) {
-            count++;
-          }
-        }
-        return count;
+        return countPixels(image);
       }))!;
     }
 
-    testWidgets('is left out of a picture of the canvas', (tester) async {
-      final (plainState, _) = await pumpEditor(tester, null);
-      final plain = await capturedPixels(tester, plainState);
-      expect(plain, isPositive);
-      await tester.pumpWidget(const SizedBox());
+    /// How many logical pixels of the layer the screen shows.
+    Future<int> shownPixels(WidgetTester tester) async {
+      final view = tester.binding.renderViews.single;
+      // The root layer holds the frame as it goes to the screen.
+      // ignore: invalid_use_of_protected_member
+      final layer = view.debugLayer! as OffsetLayer;
+      final pixels = (await tester.runAsync(
+        () async => countPixels(await layer.toImage(view.paintBounds)),
+      ))!;
+      final ratio = tester.view.devicePixelRatio;
+      return pixels ~/ (ratio * ratio);
+    }
 
-      final (state, layer) = await pumpEditor(
-        tester,
+    for (final (name, wrapper) in <(String, LayerWrapperBuilder)>[
+      (
+        'that shrinks the layer',
         (_, _, child) => Transform.scale(
           scale: 0.5,
           alignment: Alignment.topLeft,
           child: child,
         ),
-      );
-      double shownWidth() =>
-          tester.getRect(find.byKey(layer.keyInternalSize)).width;
-      final shown = shownWidth();
-
-      expect(await capturedPixels(tester, state), plain);
-
-      // The canvas itself shows the wrapper again.
-      await tester.pumpAndSettle();
-      expect(shownWidth(), shown);
-    });
-
-    testWidgets('keeps the state of a layer as its wrapper comes and goes', (
-      tester,
-    ) async {
-      var isWrapped = false;
-      final (_, layer) = await pumpEditor(
+      ),
+      (
+        'with a repaint boundary',
+        (_, _, child) => Transform.scale(
+          scale: 0.5,
+          alignment: Alignment.topLeft,
+          child: RepaintBoundary(
+            child: Padding(padding: .zero, child: child),
+          ),
+        ),
+      ),
+      (
+        'that hides the layer',
+        (_, _, child) => Opacity(opacity: 0, child: child),
+      ),
+    ]) {
+      testWidgets('is left out of a picture of the canvas, $name', (
         tester,
-        (_, _, child) => isWrapped
-            ? Transform.scale(
-                scale: 0.5,
-                alignment: Alignment.topLeft,
-                child: child,
-              )
-            : child,
-      );
-      final content = find.byType(LayerInteractionHelperWidget);
-      final before = tester.state(content);
-      final width = tester.getRect(find.byKey(layer.keyInternalSize)).width;
+      ) async {
+        final (plainState, _) = await pumpEditor(tester, null);
+        final plain = await capturedPixels(tester, plainState);
+        expect(plain, isPositive);
+        await tester.pumpWidget(const SizedBox());
 
-      isWrapped = true;
-      (tester.element(find.byType(LayerWidget)) as StatefulElement)
-          .markNeedsBuild();
-      await tester.pump();
+        final (state, _) = await pumpEditor(tester, wrapper);
+        final content = tester.state(find.byType(LayerInteractionHelperWidget));
+        final shown = await shownPixels(tester);
+        expect(shown, lessThan(plain));
 
-      expect(
-        tester.getRect(find.byKey(layer.keyInternalSize)).width,
-        moreOrLessEquals(width / 2),
-      );
-      expect(tester.state(content), same(before));
-    });
+        expect(await capturedPixels(tester, state), plain);
+
+        // The canvas itself shows the wrapper again, around the same layer.
+        await tester.pumpAndSettle();
+        expect(await shownPixels(tester), shown);
+        expect(
+          tester.state(find.byType(LayerInteractionHelperWidget)),
+          same(content),
+        );
+      });
+    }
 
     test('is replaced by copyWith and kept by one that leaves it out', () {
       Widget first(BuildContext _, Layer _, Widget child) => child;

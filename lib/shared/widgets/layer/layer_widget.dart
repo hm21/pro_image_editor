@@ -30,6 +30,7 @@ import '/shared/widgets/layer/widgets/layer_widget_paint_item.dart';
 import '/shared/widgets/layer/widgets/layer_widget_text_item.dart';
 import 'interaction_helper/layer_interaction_helper_widget.dart';
 import 'layer_timeline_visibility.dart';
+import 'layer_wrapper.dart';
 import 'widgets/invisible_but_painted.dart';
 import 'widgets/layer_blend_mode_box.dart';
 import 'widgets/layer_glass_box.dart';
@@ -156,12 +157,8 @@ class _LayerWidgetState extends State<LayerWidget>
   Timer? _longPressTimer;
   final Duration _longPressThreshold = const Duration(milliseconds: 500);
 
-  /// Keeps the state of the layer as the tree that
-  /// [LayerInteractionWidgets.layerBuilder] puts around it changes.
-  final _wrappedKey = GlobalKey();
-
-  /// Raised while a picture of the canvas is taken. It shows the layer without
-  /// [LayerInteractionWidgets.layerBuilder].
+  /// Raised while a picture of the canvas is taken, which shows the layer
+  /// without [LayerInteractionWidgets.layerBuilder].
   LiveLayerRequests? _liveLayerRequests;
 
   /// Returns the current layer being displayed.
@@ -481,15 +478,20 @@ class _LayerWidgetState extends State<LayerWidget>
       );
     }
 
-    final shown = RepaintBoundary(key: _wrappedKey, child: content);
-    final isCaptured = (_liveLayerRequests?.value ?? 0) > 0;
-    final layerBuilder = isCaptured
-        ? null
-        : layerInteraction.widgets.layerBuilder;
+    final layerBuilder = layerInteraction.widgets.layerBuilder;
     return Positioned(
       left: adjustedLeft,
       top: adjustedTop,
-      child: layerBuilder?.call(context, _layer, shown) ?? shown,
+      child: layerBuilder == null
+          ? RepaintBoundary(child: content)
+          : LayerWrapper(
+              isCaptured: (_liveLayerRequests?.value ?? 0) > 0,
+              child: layerBuilder(
+                context,
+                _layer,
+                WrappedLayer(child: content),
+              ),
+            ),
     );
   }
 

@@ -167,11 +167,10 @@ class LayerInteractionWidgets {
   /// into a remove area.
   ///
   /// It only changes how a layer looks on the canvas: its data, its history and
-  /// the pictures captured of it and of the canvas stay as they are. While the
-  /// canvas is captured, the layer shows without it for a frame, which ends an
-  /// animation that is still running in it. It has to paint the child: a layer
-  /// hidden by a scale or an opacity of 0 cannot be captured. It is rebuilt
-  /// with the layer, so also on every step of a drag.
+  /// the pictures captured of it and of the canvas stay as they are. It is
+  /// rebuilt with the layer, so also on every step of a drag. Keep the same
+  /// widgets around the child and change only their values: in another tree the
+  /// layer is built anew and loses its state.
   ///
   /// The center of a layer lies in the top-left corner of the child, so pass
   /// `alignment: Alignment.topLeft` to a widget that turns or scales it. A
