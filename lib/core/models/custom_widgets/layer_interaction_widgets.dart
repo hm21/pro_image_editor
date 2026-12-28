@@ -167,9 +167,12 @@ class LayerInteractionWidgets {
   /// into a remove area.
   ///
   /// It only changes how a layer looks on the canvas: its data, its history and
-  /// the pictures captured of single layers stay as they are. A picture of the
-  /// canvas shows what the screen shows, so let the wrapper come to rest before
-  /// the canvas is captured.
+  /// the pictures captured of single layers stay as they are.
+  ///
+  /// A picture of the canvas shows the wrapper. By default the editor takes one
+  /// as soon as a layer is let go, so the wrapper must be at rest by then:
+  /// shrink a layer with an animation, but let it grow back without one, or
+  /// turn off `ImageGenerationConfigs.enableBackgroundGeneration`.
   ///
   /// It is rebuilt with the layer, so also on every step of a drag. Keep the
   /// same widgets around the child and change only their values: in another
@@ -190,7 +193,9 @@ class LayerInteractionWidgets {
   /// layerBuilder: (context, layer, child) => AnimatedScale(
   ///   scale: layer.id == removingLayerId ? 0.2 : 1,
   ///   alignment: Alignment.topLeft,
-  ///   duration: const Duration(milliseconds: 200),
+  ///   duration: layer.id == removingLayerId
+  ///       ? const Duration(milliseconds: 200)
+  ///       : Duration.zero,
   ///   child: child,
   /// )
   /// ```
